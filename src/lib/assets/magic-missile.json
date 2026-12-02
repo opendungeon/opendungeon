@@ -1,0 +1,29 @@
+{
+  "name": "Magic Missile",
+  "description": "fuck ya fatha",
+  "target": {
+    "type": "creature",
+    "quantity": "3",
+    "allowDuplicate" true
+  },
+  "range": 24,
+  "cost": [
+    {
+      "stat": "action",
+      "quantity": 1
+    },
+    {
+      "stat": "spell-slot-1",
+      "quantity": 1
+    }
+  ],
+  "effects": [
+    {
+      "type": "stat-modify",
+      "trigger": "immediate",
+      "persistence": "instant",
+      "stat": "current-hit-points",
+      "quantity": "-1 * (1d4 + 1) (expression btw)"
+    }
+  ]
+}
