@@ -1,0 +1,24 @@
+{
+  "name": "Fire Bolt",
+  "description": "fuck ya motha",
+  "target": {
+    "type": "any",
+    "quantity": "1"
+  },
+  "range": 24,
+  "cost": [
+    {
+      "stat": "action",
+      "quantity": 1
+    }
+  ],
+  "effects": [
+    {
+      "type": "stat-modify",
+      "trigger": "immediate",
+      "persistence": "instant",
+      "stat": "current-hit-points",
+      "quantity": "-1d10 (expression btw)"
+    }
+  ]
+}
