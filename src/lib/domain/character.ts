@@ -1,3 +1,4 @@
+import type { Expression } from "#lib/diceroller.ts";
 import type { Coord } from "#lib/point.ts";
 
 export type Stats = {
@@ -6,7 +7,7 @@ export type Stats = {
   maxHitPoints: number;
   currentHitPoints: number;
   temporaryHitPoints: number;
-  initiative: number;
+  initiativeModifier: number;
   armorClass: number;
   charisma: number;
   constitution: number;
@@ -27,20 +28,106 @@ export type Stats = {
   spellSlot9: number;
 };
 
-export type Action = {
-  type: "attack" | "move";
-  consume: keyof Stats;
+type ItemAction = {};
+
+type ItemPassive = {};
+
+type InventoryItem = {
+  name: string;
+  types: string[];
+  actions: ItemAction[];
+  passives: ItemPassive[];
+};
+
+export type Inventory = {
+  items: InventoryItem[];
+  gold: number;
+  silver: number;
+  copper: number;
+};
+
+type DamageType =
+  | "bludgeoning"
+  | "piercing"
+  | "slashing"
+  | "fire"
+  | "cold"
+  | "lightning"
+  | "thunder"
+  | "acid"
+  | "poison"
+  | "psychic"
+  | "force"
+  | "necrotic"
+  | "radiant";
+
+type ActionCost = {
+  stat: keyof Stats;
   quantity: number;
 };
 
-type EffectType =
+export type Action =
   | {
-      type: "stat";
-      stat: keyof Stats;
+      type: "attack";
+      cost: ActionCost;
+      attackRoll: Expression;
+      damageRoll: Expression;
+      damageType: DamageType;
+      effects: Effect[];
     }
-  | { type: "turn" }
-  | { type: "action" }
-  | { type: "roll" };
+  | {
+      type: "move";
+      cost: ActionCost;
+    }
+  | {
+      type: "dash";
+      cost: ActionCost;
+    }
+  | {
+      type: "utilize";
+      cost: ActionCost;
+    }
+  | {
+      type: "magic";
+      cost: ActionCost;
+    };
+
+type EffectRollModifier =
+  | {
+      type: "advantage";
+    }
+  | {
+      type: "disadvantage";
+    }
+  | {
+      type: "static";
+      quantity: Expression;
+    };
+
+export type StatEffect = {
+  type: "stat";
+  stat: keyof Stats;
+  quantity: Expression;
+};
+
+type RollEffect = {
+  type: "roll";
+  rollType: "abilityCheck" | "attackRoll" | "savingThrow";
+  modifier: EffectRollModifier;
+};
+
+type DamageEffect = {
+  type: "damage";
+  damageType: DamageType;
+  quantity: Expression;
+};
+
+type HealEffect = {
+  type: "heal";
+  quantity: Expression;
+};
+
+type EffectType = StatEffect | RollEffect | DamageEffect | HealEffect;
 
 type EffectTrigger =
   | {
@@ -52,33 +139,26 @@ type EffectTrigger =
     }
   | {
       type: "act";
-      action: Action;
+      action: Action["type"];
     }
   | {
-      type: "effect";
+      type: "effect"; // todo: protect against recursion/loops
       name: string;
     }
   | {
       type: "statChange";
+      stat: keyof Stats;
       direction: "above" | "below";
       threshold: number;
-    }
-  | {
-      type: "save";
-      success: boolean;
-    }
-  | {
-      type: "equip";
     };
 
 type Effect = {
   name: string;
   type: EffectType;
-  trigger: EffectTrigger;
-  active: boolean;
-  quantity: number; // TODO: make this an expression because it can be dice (such as guidance)
+  triggers: EffectTrigger[];
+  wasTriggered: boolean;
   visibility: "none" | "private" | "public";
-  persistence: "instant" | "persistent";
+  duration: number;
 };
 
 type HitDie = "d6" | "d8" | "d10" | "d12";

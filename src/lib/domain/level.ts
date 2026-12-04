@@ -1,3 +1,6 @@
+import { Point } from "#lib/point.ts";
+import { aStar } from "#lib/search.ts";
+
 type Pattern = {
   name: string;
   uri: string;
@@ -36,18 +39,50 @@ type Cell = {
 };
 
 export class Level {
-  id: string;
-  name: string;
-  patterns: Pattern[];
-  decorations: Decoration[];
-  decorationInstances: DecorationInstance[];
-  cells: Cell[][];
+  readonly id: string;
+  readonly name: string;
+  private _patterns: Pattern[];
+  private _decorations: Decoration[];
+  private _decorationInstances: DecorationInstance[];
+  private _cells: Cell[][];
+
+  constructor(
+    id: string,
+    name: string,
+    patterns: Pattern[],
+    decorations: Decoration[],
+    decorationInstances: DecorationInstance[],
+    cells: Cell[][],
+  ) {
+    this.id = id;
+    this.name = name;
+    this._patterns = patterns;
+    this._decorations = decorations;
+    this._decorationInstances = decorationInstances;
+    this._cells = cells;
+  }
 
   shortestPath(
     from: { x: number; y: number },
     to: { x: number; y: number },
   ): { distance: number; path: { x: number; y: number }[] } {
-    return { distance: -1, path: [] };
+    const { cost, path } = aStar(Point.fromCoord(from), Point.fromCoord(to), (point) => {
+      const cell = this._cells[point.y]?.[point.x];
+      if (!cell) {
+        return false;
+      }
+
+      if (cell.traversable === "no") {
+        return false;
+      }
+
+      return true;
+    });
+
+    return {
+      distance: cost,
+      path,
+    };
   }
 }
 

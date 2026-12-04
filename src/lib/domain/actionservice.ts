@@ -22,15 +22,20 @@ export class ActionService {
     const destination = path.at(-1)!;
     const action: Action = {
       type: "move",
-      consume: "movement",
-      quantity: distance,
+      cost: {
+        stat: "movement",
+        quantity: distance,
+      },
     };
-    if (!ActionStrategy.canAct(campaign, character, action)) {
+    const { allowed, turn } = ActionStrategy.validateAction(campaign, character, action);
+    if (!allowed) {
       return error("Cannot move.");
     }
 
     character.coord = destination;
-    // TODO: update turn order stats
+    if (turn) {
+      turn.usedResources.movement += distance;
+    }
 
     return ok(undefined);
   }

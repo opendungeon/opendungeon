@@ -1,6 +1,8 @@
+import { DiceRoller } from "#lib/diceroller.ts";
 import { Campaign, type TurnOrder } from "#lib/domain/campaign.ts";
 import { Character, type Stats } from "#lib/domain/character.ts";
 import { ActionStrategy } from "./actionstrategy";
+import { unwrap } from "@opendungeon/result";
 import { describe, expect, test } from "vitest";
 
 const STATS: Stats = {
@@ -9,7 +11,7 @@ const STATS: Stats = {
   maxHitPoints: 30,
   currentHitPoints: 30,
   temporaryHitPoints: 0,
-  initiative: 10,
+  initiativeModifier: 10,
   armorClass: 10,
   charisma: 10,
   constitution: 10,
@@ -78,10 +80,12 @@ describe.concurrent("ActionStrategy", () => {
       [],
     );
 
-    const received = ActionStrategy.canAct(campaign, character, {
+    const received = ActionStrategy.validateAction(campaign, character, {
       type: "move",
-      consume: "movement",
-      quantity: 10,
+      cost: {
+        stat: "movement",
+        quantity: 10,
+      },
     });
     expect(received).toBe(true);
   });
@@ -107,10 +111,12 @@ describe.concurrent("ActionStrategy", () => {
       [],
     );
 
-    const received = ActionStrategy.canAct(campaign, character, {
+    const received = ActionStrategy.validateAction(campaign, character, {
       type: "move",
-      consume: "movement",
-      quantity: 10,
+      cost: {
+        stat: "movement",
+        quantity: 10,
+      },
     });
     expect(received).toBe(true);
   });
@@ -135,10 +141,12 @@ describe.concurrent("ActionStrategy", () => {
       [],
     );
 
-    const received = ActionStrategy.canAct(campaign, character, {
+    const received = ActionStrategy.validateAction(campaign, character, {
       type: "move",
-      consume: "movement",
-      quantity: 10,
+      cost: {
+        stat: "movement",
+        quantity: 10,
+      },
     });
     expect(received).toBe(false);
   });
@@ -166,10 +174,12 @@ describe.concurrent("ActionStrategy", () => {
       [],
     );
 
-    const received = ActionStrategy.canAct(campaign, character, {
+    const received = ActionStrategy.validateAction(campaign, character, {
       type: "move",
-      consume: "movement",
-      quantity: 10,
+      cost: {
+        stat: "movement",
+        quantity: 10,
+      },
     });
     expect(received).toBe(false);
   });
@@ -196,20 +206,25 @@ describe.concurrent("ActionStrategy", () => {
       [
         {
           name: "slow",
-          type: { type: "stat", stat: "movement" },
-          trigger: { type: "immediate" },
-          active: true,
-          quantity: -1,
+          type: {
+            type: "stat",
+            stat: "movement",
+            quantity: unwrap(DiceRoller.parse("0 - 1")).expression,
+          },
+          triggers: [{ type: "immediate" }],
+          wasTriggered: true,
           visibility: "public",
-          persistence: "persistent",
+          duration: -1,
         },
       ],
     );
 
-    const received = ActionStrategy.canAct(campaign, character, {
+    const received = ActionStrategy.validateAction(campaign, character, {
       type: "move",
-      consume: "movement",
-      quantity: 10,
+      cost: {
+        stat: "movement",
+        quantity: 10,
+      },
     });
     expect(received).toBe(false);
   });
@@ -236,20 +251,25 @@ describe.concurrent("ActionStrategy", () => {
       [
         {
           name: "slow",
-          type: { type: "stat", stat: "movement" },
-          trigger: { type: "immediate" },
-          active: false,
-          quantity: -1,
+          type: {
+            type: "stat",
+            stat: "movement",
+            quantity: unwrap(DiceRoller.parse("0 - 1")).expression,
+          },
+          triggers: [{ type: "immediate" }],
+          wasTriggered: false,
           visibility: "public",
-          persistence: "persistent",
+          duration: -1,
         },
       ],
     );
 
-    const received = ActionStrategy.canAct(campaign, character, {
+    const received = ActionStrategy.validateAction(campaign, character, {
       type: "move",
-      consume: "movement",
-      quantity: 10,
+      cost: {
+        stat: "movement",
+        quantity: 10,
+      },
     });
     expect(received).toBe(true);
   });
