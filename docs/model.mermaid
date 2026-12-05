@@ -1,0 +1,108 @@
+---
+title: OpenDungeon Game Model
+---
+classDiagram
+    Action --* "*" Effect : applyEffects
+    Campaign .. "*" Level : contains many
+    Campaign --* "1" TurnOrder : turnOrder
+    Cell .. "1" Pattern : pattern
+    Cell <|-- Traversable : traversable
+    Character --* "*" Action : availableActions
+    Character --* "*" Effect : appliedEffects
+    Character .. "1" Level : on exactly one
+    Character .. "1" Player : owned by a
+    Character --* "1" Stats : baseStats
+    Character --* "1" Stats : currentStats
+    Effect .. "1" Stats : modifies one of
+    Level --* "*" Cell : cells
+    Level --* "*" Decoration : decorations
+    TurnOrder --* "*" Turn : turns
+    namespace CampaignAggregate {
+      class Campaign{
+        +id
+        +name
+      }
+      class Turn{
+        +int initiative
+        +Record usedResources
+      }
+      class TurnOrder{
+        -int activeTurn
+        +advance()
+        +addCharacters(characters)
+        +removeCharacters(characterIds)
+      }
+    }
+    namespace CharacterAggregate {
+      class Action{
+      }
+      class Character{
+        +Uuid id
+        +String name
+      }
+      class Effect{
+        +bool isTriggered
+        +List triggers
+      }
+      class Player {
+      }
+      class Stats{
+        +int movement
+        +int hitDieCount
+        +int maxHitPoints
+        +int currentHitPoints
+        +int temporaryHitPoints
+        +int initiativeModifier
+        +int armorClass
+        +int charisma
+        +int constitution
+        +int dexterity
+        +int intelligence
+        +int strength
+        +int wisdom
+        +int actionCount
+        +int bonusActionCount
+        +int spellSlot1Count
+        +int spellSlot2Count
+        +int spellSlot3Count
+        +int spellSlot4Count
+        +int spellSlot5Count
+        +int spellSlot6Count
+        +int spellSlot7Count
+        +int spellSlot8Count
+        +int spellSlot9Count
+      }
+    }
+    namespace LevelAggregate {
+      class Cell{
+        +traversable
+      }
+      class Decoration{
+        +Asset asset
+        +Coordinate coordinate
+        +float rotation
+        +float scale
+      }
+      class Level{
+        +Uuid id
+        +String name
+        shortestPath(a, b): List~Coordinate~
+      }
+      class Pattern{
+      }
+      class Traversable{
+        <<enumeration>>
+        YES
+        NO
+        DIFFICULT
+      }
+    }
+    class ActionService{
+      <<Service>>
+    }
+    class ActionStrategy{
+      <<Service>>
+    }
+    class StatService{
+      <<Service>>
+    }
