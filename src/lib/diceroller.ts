@@ -12,26 +12,26 @@ export enum ExpressionType {
   Literal,
 }
 
-type BinaryExpression = {
+export type BinaryExpression = {
   type: ExpressionType.Binary;
   operator: "+" | "-";
   lhs: Expression;
   rhs: Expression;
 };
 
-type FunctionExpression = {
+export type FunctionExpression = {
   type: ExpressionType.Function;
   name: string;
   argument: Expression;
 };
 
-type DiceExpression = {
+export type DiceExpression = {
   type: ExpressionType.Dice;
   count: number;
   sides: number;
 };
 
-type LiteralExpression = {
+export type LiteralExpression = {
   type: ExpressionType.Literal;
   value: number;
 };

@@ -1,5 +1,7 @@
-import type { Expression } from "#lib/diceroller.ts";
+import { DiceRoller, type Expression } from "#lib/diceroller.ts";
+import type { Turn } from "#lib/domain/turnorder.ts";
 import type { Coord } from "#lib/point.ts";
+import { unwrap } from "@opendungeon/result";
 
 export type Stats = {
   movement: number;
@@ -152,7 +154,7 @@ type EffectTrigger =
       threshold: number;
     };
 
-type Effect = {
+export type Effect = {
   name: string;
   type: EffectType;
   triggers: EffectTrigger[];
@@ -223,6 +225,25 @@ export class Character {
 
   get effects(): Effect[] {
     return this._effects;
+  }
+
+  getStat(stat: keyof Stats, turn?: Turn): number {
+    const applicableEffects = this._effects.filter(
+      ({ wasTriggered, type }) => wasTriggered && type.type === "stat" && type.stat === stat,
+    );
+
+    const currentStat = this._currentStats[stat];
+    const effectedStat = applicableEffects.reduce(
+      (accumulatedValue, effect) =>
+        accumulatedValue +
+        unwrap(DiceRoller.fromExpression((effect.type as StatEffect).quantity).evaluate()).total,
+      currentStat,
+    );
+    if (!turn || !Object.keys(turn.usedResources).includes(stat)) {
+      return effectedStat;
+    }
+
+    return Math.max(0, effectedStat - turn.usedResources[stat as keyof Turn["usedResources"]]);
   }
 }
 

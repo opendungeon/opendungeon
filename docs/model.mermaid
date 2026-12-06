@@ -14,6 +14,11 @@ classDiagram
     Character --* "1" Stats : baseStats
     Character --* "1" Stats : currentStats
     Effect .. "1" Stats : modifies one of
+    Effect ..* EffectType : type
+    EffectType ..|> DamageEffect
+    EffectType ..|> HealEffect
+    EffectType ..|> RollEffect
+    EffectType ..|> StatEffect
     Level --* "*" Cell : cells
     Level --* "*" Decoration : decorations
     TurnOrder --* "*" Turn : turns
@@ -27,7 +32,7 @@ classDiagram
         +Record usedResources
       }
       class TurnOrder{
-        -int activeTurn
+        +activeTurn
         +advance()
         +addCharacters(characters)
         +removeCharacters(characterIds)
@@ -39,12 +44,31 @@ classDiagram
       class Character{
         +Uuid id
         +String name
+        +getStat(stat)
+      }
+      class DamageEffect{
+        +damageType
+        +quantity
       }
       class Effect{
         +bool isTriggered
         +List triggers
       }
+      class EffectType {
+        <<Abstract>>
+      }
+      class HealEffect {
+        +quantity
+      }
       class Player {
+      }
+      class RollEffect {
+        +rollType
+        +quantity
+      }
+      class StatEffect {
+        +stat
+        +quantity
       }
       class Stats{
         +int movement
@@ -99,10 +123,9 @@ classDiagram
     }
     class ActionService{
       <<Service>>
+      move(campaign, character, coordinate)
     }
     class ActionStrategy{
       <<Service>>
-    }
-    class StatService{
-      <<Service>>
+      validateAction(campaign, character, action)
     }
