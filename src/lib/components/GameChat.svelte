@@ -19,6 +19,8 @@
   };
 
   let { active, messages, players, chatInput = $bindable(), onChat, onCommand }: Props = $props();
+  let previousMessages: string[] = [];
+  let previousMessagesIndex = -1;
 </script>
 
 <div data-active={active} class="hidden min-h-0 flex-1 flex-col data-[active=true]:flex">
@@ -76,6 +78,11 @@
         return;
       }
 
+      previousMessagesIndex = 0;
+      if (message !== previousMessages[0]) {
+        previousMessages.unshift(message);
+      }
+
       if (message.startsWith("/")) {
         const [command, ...args] = message.replace("/", "").split(/\s+/);
         onCommand(command, args);
@@ -96,7 +103,20 @@
       autocomplete="off"
       onkeydown={(event) => {
         if (event.key === "Escape") {
-          chatInput?.blur();
+          chatInput.blur();
+          chatInput.value = "";
+          previousMessagesIndex = 0;
+        }
+
+        if (event.key === "ArrowUp") {
+          const message = previousMessages.at(previousMessagesIndex);
+          if (!message) {
+            return;
+          }
+
+          event.preventDefault();
+          previousMessagesIndex++;
+          chatInput.value = message;
         }
       }}
       class="w-full bg-aurora-gray-1300 px-1.5 py-2 duration-100 focus:border-aurora-gray-200 focus:outline-hidden"

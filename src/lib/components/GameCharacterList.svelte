@@ -79,7 +79,10 @@
         <div class="flex flex-row items-center gap-4">
           <StyledButton
             label="Delete"
-            onclick={() => onDeleteCharacter(character.character_id)}
+            onclick={() => {
+              onDeleteCharacter(character.character_id);
+              characters = characters.splice(i);
+            }}
             class="px-2"
           />
         </div>
