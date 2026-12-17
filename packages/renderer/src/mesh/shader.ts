@@ -1,10 +1,9 @@
 import type { Mesh } from ".";
 import type { Camera } from "../camera";
 import { sizeof } from "../utils";
-import { error, type Result } from "@opendungeon/result";
+import { error, ok, type Result } from "@opendungeon/result";
 
-const UNIFORMS = ["u_view", "u_projection", "u_textures"] as const;
-type UniformLookup = { [U in (typeof UNIFORMS)[number]]: WebGLUniformLocation };
+const BASE_UNIFORMS = ["u_view", "u_projection", "u_textures"] as const;
 
 export type VertexAttribute = {
   name: string;
@@ -41,7 +40,7 @@ export class ShaderV2 {
     private elementBuffer: WebGLBuffer,
     private instanceBuffer: WebGLBuffer,
     private elementCount: number,
-    private uniforms: UniformLookup,
+    private uniforms: Record<string, WebGLUniformLocation>,
   ) {}
 
   static create(gl: WebGL2RenderingContext, mesh: Mesh): Result<ShaderV2, string> {
@@ -52,8 +51,8 @@ export class ShaderV2 {
     gl.attachShader(program, vertexShader);
     gl.attachShader(program, fragmentShader);
     gl.linkProgram(program);
-    const ok = gl.getProgramParameter(program, gl.LINK_STATUS);
-    if (!ok) {
+    const linkSuccessful = gl.getProgramParameter(program, gl.LINK_STATUS);
+    if (!linkSuccessful) {
       const log = gl.getProgramInfoLog(program);
       return error(`Failed to link shader program: ${log}`);
     }
@@ -71,9 +70,9 @@ export class ShaderV2 {
 
     gl.bindVertexArray(vertexArray); // MUST GO FIRST
 
-    // bind vertices
+    // bind vertex attributes
     gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertexAttributes, gl.STATIC_DRAW);
 
     // bind indices (instructs GL how to construct a shape from the vertices)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elementBuffer);
@@ -114,14 +113,30 @@ export class ShaderV2 {
       }
 
       for (let l = 0; l < locations; l++) {
-        gl.vertexAttribPointer(
-          base + l,
-          size,
-          type,
-          normalized,
-          mesh.instanceLayout.byteStride,
-          byteOffset + l * size * sizeof(gl, type),
-        );
+        switch (type) {
+          case gl.INT:
+          case gl.UNSIGNED_INT:
+          case gl.SHORT:
+          case gl.UNSIGNED_SHORT:
+            gl.vertexAttribIPointer(
+              base + l,
+              size,
+              type,
+              mesh.instanceLayout.byteStride,
+              byteOffset + l * size * sizeof(type),
+            );
+            break;
+          default:
+            gl.vertexAttribPointer(
+              base + l,
+              size,
+              type,
+              normalized,
+              mesh.instanceLayout.byteStride,
+              byteOffset + l * size * sizeof(type),
+            );
+            break;
+        }
         gl.enableVertexAttribArray(base + l);
         gl.vertexAttribDivisor(base + l, 1);
       }
@@ -129,7 +144,7 @@ export class ShaderV2 {
 
     // load uniforms
     const uniforms: Record<string, WebGLUniformLocation> = {};
-    for (const uniform of UNIFORMS) {
+    for (const uniform of [...BASE_UNIFORMS, ...(mesh.additionalUniforms ?? [])]) {
       const location = gl.getUniformLocation(program, uniform);
       if (location === null) {
         return error(`Failed to get uniform location for "${uniform}".`);
@@ -171,10 +186,10 @@ export class ShaderV2 {
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
 
       // repeat and nearest neighbor filtering
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     }
 
     return ok(
@@ -185,7 +200,7 @@ export class ShaderV2 {
         elementBuffer,
         instanceBuffer,
         elementCount,
-        uniforms as UniformLookup,
+        uniforms,
       ),
     );
   }
@@ -213,8 +228,8 @@ export class ShaderV2 {
   }
 
   setCamera(gl: WebGL2RenderingContext, camera: Camera) {
-    gl.uniformMatrix4fv(this.uniforms["u_view"], false, camera.view as Float32List);
-    gl.uniformMatrix4fv(this.uniforms["u_projection"], false, camera.projection as Float32List);
+    gl.uniformMatrix4fv(this.uniforms["u_view"]!, false, camera.view as Float32List);
+    gl.uniformMatrix4fv(this.uniforms["u_projection"]!, false, camera.projection as Float32List);
   }
 }
 

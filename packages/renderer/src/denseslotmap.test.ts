@@ -1,165 +1,162 @@
 import { DenseSlotMap } from "./denseslotmap";
-import type { Serialize } from "./utils";
-import { ok, unwrap, type Result } from "@opendungeon/result";
+import { unwrap } from "@opendungeon/result";
 import { describe, expect, test } from "bun:test";
 
-class Basic implements Serialize {
-  constructor(public value: number) {}
+class Basic {
+  private view: DataView;
 
-  static get byteSize(): number {
+  constructor(buffer: ArrayBuffer, byteOffset: number = 0) {
+    this.view = new DataView(buffer, byteOffset, this.byteLength);
+  }
+
+  get byteLength(): number {
     return 1;
   }
 
-  serialize(): Uint8Array<ArrayBuffer> {
-    return new Uint8Array([this.value]);
+  get value(): number {
+    return this.view.getUint8(0);
+  }
+
+  set value(n: number) {
+    this.view.setUint8(0, n);
   }
 }
 
-function deserializeBasic(bytes: Uint8Array<ArrayBuffer>): Result<Basic, string> {
-  const value = bytes.at(0) ?? 0;
-  return ok(new Basic(value));
-}
-
 describe.concurrent("DenseSlotMap", () => {
-  test("insert adds element", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 1, deserializeBasic);
+  test("create adds element", () => {
+    const map = new DenseSlotMap<Basic>(1, 1);
     expect(map.count).toBe(0);
 
-    map.insert(new Basic(1));
+    const { element } = unwrap(map.create(Basic));
+    element.value = 1;
     expect(map.count).toBe(1);
     expect(map.bytes).toEqual(new Uint8Array([1]));
   });
 
-  test("insert reuses empty slot", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 3, deserializeBasic);
-    const firstSlot = unwrap(map.insert(new Basic(1)));
-    map.insert(new Basic(2));
-    map.insert(new Basic(3));
+  test("create reuses empty slot", () => {
+    const map = new DenseSlotMap<Basic>(1, 3);
+    const firstSlot = unwrap(map.create(Basic));
+    firstSlot.element.value = 1;
+    const middleSlot = unwrap(map.create(Basic));
+    middleSlot.element.value = 2;
+    const lastSlot = unwrap(map.create(Basic));
+    lastSlot.element.value = 3;
 
     expect(map.count).toBe(3);
     expect(map.bytes).toEqual(new Uint8Array([1, 2, 3]));
-    expect(map.delete(firstSlot).ok).toBe(true);
+    expect(map.delete(firstSlot.slotIndex).ok).toBe(true);
     expect(map.count).toBe(2);
     expect(map.bytes).toEqual(new Uint8Array([3, 2]));
 
-    const reusedSlot = unwrap(map.insert(new Basic(4)));
+    const reusedSlot = unwrap(map.create(Basic));
+    reusedSlot.element.value = 4;
     expect(map.count).toBe(3);
     expect(map.bytes).toEqual(new Uint8Array([3, 2, 4]));
-    expect(reusedSlot).toBe(firstSlot);
+    expect(reusedSlot.slotIndex).toBe(firstSlot.slotIndex);
   });
 
-  test("insert rejects at capacity", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 1, deserializeBasic);
-    map.insert(new Basic(1));
+  test("create rejects at capacity", () => {
+    const map = new DenseSlotMap<Basic>(1, 1);
+    const firstSlot = unwrap(map.create(Basic));
+    firstSlot.element.value = 1;
     expect(map.count).toBe(1);
     expect(map.bytes).toEqual(new Uint8Array([1]));
 
-    const result = map.insert(new Basic(2));
+    const result = map.create(Basic);
     expect(result.ok).toBe(false);
   });
 
   test("delete single element map", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 3, deserializeBasic);
-    const slot = unwrap(map.insert(new Basic(1)));
+    const map = new DenseSlotMap<Basic>(1, 3);
+    const slot = unwrap(map.create(Basic));
+    slot.element.value = 1;
 
     expect(map.count).toBe(1);
     expect(map.bytes).toEqual(new Uint8Array([1]));
-    expect(map.delete(slot).ok).toBe(true);
+    expect(map.delete(slot.slotIndex).ok).toBe(true);
     expect(map.count).toBe(0);
     expect(map.bytes).toEqual(new Uint8Array([]));
   });
 
   test("delete last shortens bytes", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 3, deserializeBasic);
-    map.insert(new Basic(1));
-    map.insert(new Basic(2));
-    const lastSlot = unwrap(map.insert(new Basic(3)));
+    const map = new DenseSlotMap<Basic>(1, 3);
+    const firstSlot = unwrap(map.create(Basic));
+    firstSlot.element.value = 1;
+    const middleSlot = unwrap(map.create(Basic));
+    middleSlot.element.value = 2;
+    const lastSlot = unwrap(map.create(Basic));
+    lastSlot.element.value = 3;
 
     expect(map.count).toBe(3);
     expect(map.bytes).toEqual(new Uint8Array([1, 2, 3]));
-    expect(map.delete(lastSlot).ok).toBe(true);
+    expect(map.delete(lastSlot.slotIndex).ok).toBe(true);
     expect(map.count).toBe(2);
     expect(map.bytes).toEqual(new Uint8Array([1, 2]));
   });
 
   test("delete rearranges bytes", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 3, deserializeBasic);
-    const firstSlot = unwrap(map.insert(new Basic(1)));
-    map.insert(new Basic(2));
-    map.insert(new Basic(3));
+    const map = new DenseSlotMap<Basic>(1, 3);
+    const firstSlot = unwrap(map.create(Basic));
+    firstSlot.element.value = 1;
+    const middleSlot = unwrap(map.create(Basic));
+    middleSlot.element.value = 2;
+    const lastSlot = unwrap(map.create(Basic));
+    lastSlot.element.value = 3;
 
     expect(map.count).toBe(3);
     expect(map.bytes).toEqual(new Uint8Array([1, 2, 3]));
-    expect(map.delete(firstSlot).ok).toBe(true);
+    expect(map.delete(firstSlot.slotIndex).ok).toBe(true);
     expect(map.count).toBe(2);
     expect(map.bytes).toEqual(new Uint8Array([3, 2]));
   });
 
+  test("delete nulls slot", () => {
+    const map = new DenseSlotMap<Basic>(1, 3);
+    const firstSlot = unwrap(map.create(Basic));
+    firstSlot.element.value = 1;
+    const middleSlot = unwrap(map.create(Basic));
+    middleSlot.element.value = 2;
+    const lastSlot = unwrap(map.create(Basic));
+    lastSlot.element.value = 3;
+
+    expect(map.count).toBe(3);
+    expect(map.bytes).toEqual(new Uint8Array([1, 2, 3]));
+    expect(map.delete(firstSlot.slotIndex).ok).toBe(true);
+    expect(map.get(Basic, firstSlot.slotIndex).ok).toBe(false);
+  });
+
   test("get new slot", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 1, deserializeBasic);
-    const slot = unwrap(map.insert(new Basic(1)));
-    const basic = unwrap(map.get(slot));
+    const map = new DenseSlotMap<Basic>(1, 1);
+    const { element, slotIndex } = unwrap(map.create(Basic));
+    element.value = 1;
+    const basic = unwrap(map.get(Basic, slotIndex));
     expect(basic.value).toBe(1);
   });
 
   test("get reused slot", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 3, deserializeBasic);
-    const firstSlot = unwrap(map.insert(new Basic(1)));
-    map.insert(new Basic(2));
-    map.insert(new Basic(3));
+    const map = new DenseSlotMap<Basic>(1, 3);
+    const firstSlot = unwrap(map.create(Basic));
+    firstSlot.element.value = 1;
+    const middleSlot = unwrap(map.create(Basic));
+    middleSlot.element.value = 2;
+    const lastSlot = unwrap(map.create(Basic));
+    lastSlot.element.value = 3;
 
     expect(map.count).toBe(3);
     expect(map.bytes).toEqual(new Uint8Array([1, 2, 3]));
-    expect(map.delete(firstSlot).ok).toBe(true);
+    expect(map.delete(firstSlot.slotIndex).ok).toBe(true);
     expect(map.count).toBe(2);
     expect(map.bytes).toEqual(new Uint8Array([3, 2]));
 
-    const reusedSlot = unwrap(map.insert(new Basic(4)));
-    const basic = unwrap(map.get(reusedSlot));
+    const { element, slotIndex } = unwrap(map.create(Basic));
+    element.value = 4;
+    const basic = unwrap(map.get(Basic, slotIndex));
     expect(basic.value).toBe(4);
   });
 
   test("get nonexistent slot", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 1, deserializeBasic);
-    const result = map.get(0);
-    expect(result.ok).toBe(false);
-  });
-
-  test("set new slot", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 1, deserializeBasic);
-    const slot = unwrap(map.insert(new Basic(1)));
-    const basic = unwrap(map.get(slot));
-    expect(basic.value).toBe(1);
-
-    map.set(slot, new Basic(2));
-    const updated = unwrap(map.get(slot));
-    expect(updated.value).toBe(2);
-  });
-
-  test("set reused slot", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 3, deserializeBasic);
-    const firstSlot = unwrap(map.insert(new Basic(1)));
-    map.insert(new Basic(2));
-    map.insert(new Basic(3));
-
-    expect(map.count).toBe(3);
-    expect(map.bytes).toEqual(new Uint8Array([1, 2, 3]));
-    expect(map.delete(firstSlot).ok).toBe(true);
-    expect(map.count).toBe(2);
-    expect(map.bytes).toEqual(new Uint8Array([3, 2]));
-
-    const reusedSlot = unwrap(map.insert(new Basic(4)));
-    const basic = unwrap(map.get(reusedSlot));
-    expect(basic.value).toBe(4);
-
-    map.set(reusedSlot, new Basic(5));
-    const updated = unwrap(map.get(reusedSlot));
-    expect(updated.value).toBe(5);
-  });
-
-  test("set nonexistent slot", () => {
-    const map = new DenseSlotMap(Basic.byteSize, 1, deserializeBasic);
-    const result = map.set(0, new Basic(1));
+    const map = new DenseSlotMap<Basic>(1, 1);
+    const result = map.get(Basic, 0);
     expect(result.ok).toBe(false);
   });
 });

@@ -3,120 +3,106 @@ import {
   FLOAT_BYTE_SIZE,
   INT_BYTE_SIZE,
   MAT4_FLOAT_SIZE,
-  VEC2_FLOAT_SIZE,
   VEC3_FLOAT_SIZE,
   VEC4_FLOAT_SIZE,
 } from "../consts";
+import type { ElementConstructor } from "../denseslotmap";
 import type { TextureV3 } from "../texture";
-import type { Serialize } from "../utils";
 import { type InstanceLayout, type VertexLayout } from "./shader";
-import { error, ok, type Result } from "@opendungeon/result";
 import * as GLM from "gl-matrix";
 
-export class PlaneInstance implements Serialize {
-  private _buffer: Uint8Array<ArrayBuffer> | undefined;
+export class PlaneInstance {
+  private floats: Float32Array<ArrayBuffer>;
+  private ints: Int32Array<ArrayBuffer>;
 
-  static get byteSize(): number {
-    return FLOAT_BYTE_SIZE * (VEC2_FLOAT_SIZE + MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE) + INT_BYTE_SIZE;
+  constructor(buffer: ArrayBuffer, byteOffset: number = 0) {
+    this.floats = new Float32Array(
+      buffer,
+      byteOffset,
+      MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE + VEC4_FLOAT_SIZE,
+    );
+    this.ints = new Int32Array(
+      buffer,
+      byteOffset + FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE + VEC4_FLOAT_SIZE),
+      1,
+    );
   }
 
-  private get buffer(): Uint8Array<ArrayBuffer> {
-    if (this._buffer === undefined) {
-      this._buffer = new Uint8Array(PlaneInstance.byteSize);
-    }
-
-    return this._buffer;
-  }
-
-  set textureCoords(textureCoords: GLM.vec2) {
-    const offset = 0;
-    this.buffer.set(textureCoords, offset);
+  static get byteLength(): number {
+    return FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE + VEC4_FLOAT_SIZE) + INT_BYTE_SIZE;
   }
 
   set transform(transform: GLM.mat4) {
-    const offset = FLOAT_BYTE_SIZE * VEC2_FLOAT_SIZE;
-    this.buffer.set(transform, offset);
+    this.floats.set(transform, 0);
   }
 
   set color(color: GLM.vec4) {
-    const offset = FLOAT_BYTE_SIZE * (VEC2_FLOAT_SIZE + MAT4_FLOAT_SIZE);
-    this.buffer.set(color, offset);
+    this.floats.set(color, MAT4_FLOAT_SIZE);
+  }
+
+  set uv(uv: GLM.vec4) {
+    this.floats.set(uv, MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE);
   }
 
   set texture(texture: number) {
-    const offset = FLOAT_BYTE_SIZE * (VEC2_FLOAT_SIZE + MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE);
-    this.buffer.set([texture], offset);
-  }
-
-  static deserialize(bytes: Uint8Array<ArrayBuffer>): Result<PlaneInstance, string> {
-    if (bytes.length !== PlaneInstance.byteSize) {
-      return error("Invalid deserialize buffer.");
-    }
-
-    const instance = new PlaneInstance();
-    instance._buffer = bytes;
-
-    return ok(instance);
-  }
-
-  serialize(): Uint8Array<ArrayBuffer> {
-    return this.buffer;
+    this.ints[0] = texture;
   }
 }
 
 export class PlaneMesh implements Mesh<PlaneInstance> {
-  readonly instance: PlaneInstance | undefined;
-  readonly instanceSize = PlaneInstance.byteSize;
+  readonly instanceByteLength = PlaneInstance.byteLength;
 
-  deserializeInstance(bytes: Uint8Array<ArrayBuffer>): Result<PlaneInstance, string> {
-    return PlaneInstance.deserialize(bytes);
-  }
+  readonly vertexShader = `#version 300 es
 
-  readonly vertexShader = `
-  // attribute
-  attribute vec3 a_vertex_position;
+  in vec3 a_vertex_position;
 
-  // instance
-  attribute vec2 a_texture_coordinate;
-  attribute mat4 a_model;
-  attribute vec4 a_color;
-  attribute int a_selected_texture;
+  in mat4 a_model;
+  in vec4 a_color;
+  in vec4 a_uv;
+  in int a_selected_texture;
 
   uniform mat4 u_view;
   uniform mat4 u_projection;
 
-  varying vec4 v_color;
-  varying vec2 v_tex_coord;
+  out vec4 v_color;
+  out vec2 v_tex_coord;
+  flat out int v_selected_texture;
 
   void main() {
     gl_Position = u_projection * u_view * a_model * vec4(a_vertex_position.xyz, 1.0);
-    v_tex_coord = a_texture_coordinate;
     v_color = a_color;
+
+    vec2 corner = a_vertex_position.xy + 0.5; // 0..1; use vec2(corner.x, 1.0 - corner.y) if the image is upside down
+    v_tex_coord = a_uv.xy + corner * a_uv.zw;
     v_selected_texture = a_selected_texture;
   }
   `;
 
-  readonly fragmentShader = `
+  readonly fragmentShader = `#version 300 es
+
   precision mediump float;
+  precision mediump sampler2DArray;
 
   uniform sampler2DArray u_textures;
 
-  varying vec2 v_tex_coord;
-  varying vec4 v_color;
-  varying int v_selected_texture;
+  in vec4 v_color;
+  in vec2 v_tex_coord;
+  flat in int v_selected_texture;
+
+  out vec4 frag_color;
 
   void main() {
-    if (u_selected_texture < 0) {
-      gl_FragColor = v_color;
+    if (v_selected_texture < 0) {
+      frag_color = v_color;
     } else {
-      gl_FragColor = texture(u_textures, vec3(v_tex_coord, float(v_selected_texture))) * v_color;
+      frag_color = texture(u_textures, vec3(v_tex_coord, float(v_selected_texture))) * v_color;
     }
   }
   `;
 
-  readonly vertices = new Float32Array([
+  readonly vertexAttributes = new Float32Array([
     0.5, 0.5, 0.0, 0.5, -0.5, 0.0, -0.5, -0.5, 0.0, -0.5, 0.5, 0.0,
-  ]);
+  ]).buffer;
 
   readonly indices = new Uint16Array([3, 1, 0, 3, 2, 1]);
 
@@ -134,21 +120,14 @@ export class PlaneMesh implements Mesh<PlaneInstance> {
   };
 
   readonly instanceLayout: InstanceLayout = {
-    byteStride: PlaneInstance.byteSize,
+    byteStride: this.instanceByteLength,
     attributes: [
-      {
-        name: "a_texture_coordinate",
-        size: VEC2_FLOAT_SIZE,
-        type: WebGL2RenderingContext.FLOAT,
-        normalized: false, // this may need to be true
-        byteOffset: 0,
-      },
       {
         name: "a_model",
         size: VEC4_FLOAT_SIZE,
         type: WebGL2RenderingContext.FLOAT,
         normalized: false,
-        byteOffset: FLOAT_BYTE_SIZE * VEC2_FLOAT_SIZE,
+        byteOffset: 0,
         locations: 4,
       },
       {
@@ -156,14 +135,21 @@ export class PlaneMesh implements Mesh<PlaneInstance> {
         size: VEC4_FLOAT_SIZE,
         type: WebGL2RenderingContext.FLOAT,
         normalized: false,
-        byteOffset: FLOAT_BYTE_SIZE * (VEC2_FLOAT_SIZE + MAT4_FLOAT_SIZE),
+        byteOffset: FLOAT_BYTE_SIZE * MAT4_FLOAT_SIZE,
+      },
+      {
+        name: "a_uv",
+        size: VEC4_FLOAT_SIZE,
+        type: WebGL2RenderingContext.FLOAT,
+        normalized: false,
+        byteOffset: FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE),
       },
       {
         name: "a_selected_texture",
         size: 1,
         type: WebGL2RenderingContext.INT,
         normalized: false,
-        byteOffset: FLOAT_BYTE_SIZE * (VEC2_FLOAT_SIZE + MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE),
+        byteOffset: FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE + VEC4_FLOAT_SIZE),
       },
     ],
   };
@@ -176,5 +162,9 @@ export class PlaneMesh implements Mesh<PlaneInstance> {
 
   static withTextures(textures: TextureV3[]): PlaneMesh {
     return new PlaneMesh(textures);
+  }
+
+  getInstanceConstructor(): ElementConstructor<PlaneInstance> {
+    return PlaneInstance;
   }
 }

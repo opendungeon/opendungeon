@@ -8,25 +8,21 @@ import {
   UNSIGNED_SHORT_BYTE_SIZE,
 } from "./consts";
 
-export interface Serialize {
-  serialize(): Uint8Array;
-}
-
-export function sizeof(gl: WebGLRenderingContext, type: number): number {
+export function sizeof(type: number): number {
   switch (type) {
-    case gl.FLOAT:
+    case WebGLRenderingContext.FLOAT:
       return FLOAT_BYTE_SIZE;
-    case gl.INT:
+    case WebGLRenderingContext.INT:
       return INT_BYTE_SIZE;
-    case gl.UNSIGNED_INT:
+    case WebGLRenderingContext.UNSIGNED_INT:
       return UNSIGNED_INT_BYTE_SIZE;
-    case gl.SHORT:
+    case WebGLRenderingContext.SHORT:
       return SHORT_BYTE_SIZE;
-    case gl.UNSIGNED_SHORT:
+    case WebGLRenderingContext.UNSIGNED_SHORT:
       return UNSIGNED_SHORT_BYTE_SIZE;
-    case gl.BYTE:
+    case WebGLRenderingContext.BYTE:
       return BYTE_SIZE;
-    case gl.UNSIGNED_BYTE:
+    case WebGLRenderingContext.UNSIGNED_BYTE:
       return UNSIGNED_BYTE_SIZE;
     default:
       throw new Error(`unsupported attribute type: ${type}`);

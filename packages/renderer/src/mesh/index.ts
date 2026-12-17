@@ -1,18 +1,20 @@
+import type { ElementConstructor } from "../denseslotmap";
 import type { TextureV3 } from "../texture";
-import type { Serialize } from "../utils";
 import type { InstanceLayout, VertexLayout } from "./shader";
-import type { Result } from "@opendungeon/result";
 
-export interface Mesh<Instance extends Serialize = Serialize> {
-  instance: Instance | undefined;
-  instanceSize: number; // TODO: figure out if this is byte size or float size
-  deserializeInstance(bytes: Uint8Array<ArrayBuffer>): Result<Instance, string>;
+export type MeshInstanceConstructor<M extends Mesh> = ElementConstructor<MeshInstance<M>>;
+export type MeshInstance<M extends Mesh> = InstanceType<ReturnType<M["getInstanceConstructor"]>>;
 
+export interface Mesh<I = unknown> {
+  instanceByteLength: number;
   vertexShader: string;
   fragmentShader: string;
-  vertices: Float32Array<ArrayBuffer>;
-  indices: Uint16Array<ArrayBuffer>;
+  vertexAttributes: ArrayBuffer;
+  indices: Uint16Array<ArrayBuffer>; // TODO: may be better to make this a raw ArrayBuffer
   vertexLayout: VertexLayout;
   instanceLayout: InstanceLayout;
   textures: TextureV3[];
+  additionalUniforms?: string[];
+
+  getInstanceConstructor(): ElementConstructor<I>;
 }

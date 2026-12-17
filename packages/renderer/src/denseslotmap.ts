@@ -1,48 +1,46 @@
-import type { Serialize } from "./utils";
 import { error, ok, type Result } from "@opendungeon/result";
 
-type DeserializeFunc<T> = (bytes: Uint8Array<ArrayBuffer>) => Result<T, string>;
+type Slot<T> = { element: T; slotIndex: number };
+export type ElementConstructor<T> = new (buffer: ArrayBuffer, byteOffset?: number) => T;
 
-export class DenseSlotMap<T extends Serialize> {
-  private buffer: Uint8Array<ArrayBuffer>;
+export class DenseSlotMap<T> {
+  private buffer: ArrayBuffer;
   private elementByteSize: number;
   private reuseSlots: number[];
   private slots: (number | null)[];
-  private deserialize: DeserializeFunc<T>;
   private _count: number;
 
   readonly capacity: number;
 
-  constructor(elementByteSize: number, capacity: number, deserialize: DeserializeFunc<T>) {
-    this.buffer = new Uint8Array(elementByteSize * capacity);
+  constructor(elementByteSize: number, capacity: number) {
+    this.buffer = new ArrayBuffer(elementByteSize * capacity);
     this.elementByteSize = elementByteSize;
     this.reuseSlots = [];
     this.slots = [];
     this._count = 0;
     this.capacity = capacity;
-    this.deserialize = deserialize;
   }
 
   get bytes(): Uint8Array<ArrayBuffer> {
-    return this.buffer.subarray(0, this.elementByteSize * this._count);
+    return new Uint8Array(this.buffer, 0, this.elementByteSize * this._count);
   }
 
   get count(): number {
     return this._count;
   }
 
-  insert(value: T): Result<number, string> {
+  create(constructor: ElementConstructor<T>): Result<Slot<T>, string> {
     if (this._count >= this.capacity) {
       return error("Map is at capacity.");
     }
 
-    const index = this.elementByteSize * this._count;
+    const index = this._count;
     this._count++;
 
     const offset = index * this.elementByteSize;
-    this.buffer.set(value.serialize(), offset);
+    const element = new constructor(this.buffer, offset);
 
-    const slot =
+    const slotIndex =
       this.reuseSlots.length >= 1
         ? this.reuseSlots.shift()!
         : (() => {
@@ -51,8 +49,8 @@ export class DenseSlotMap<T extends Serialize> {
             return slot;
           })();
 
-    this.slots[slot] = index;
-    return ok(slot);
+    this.slots[slotIndex] = index;
+    return ok({ element, slotIndex });
   }
 
   delete(slot: number): Result<void, string> {
@@ -75,46 +73,26 @@ export class DenseSlotMap<T extends Serialize> {
     }
 
     const lastElementOffset = this.elementByteSize * (this._count - 1);
-    const lastElement = this.buffer.subarray(
-      lastElementOffset,
-      lastElementOffset + this.elementByteSize,
-    );
-
+    const view = new Uint8Array(this.buffer, 0, this.elementByteSize * this._count);
     const offset = index * this.elementByteSize;
-    this.buffer.set(lastElement, offset);
+    view.copyWithin(offset, lastElementOffset);
+
     this.slots[lastIndexSlot] = index;
+    this.slots[slot] = null;
     this.reuseSlots.push(slot);
     this._count--;
 
     return ok(undefined);
   }
 
-  get(slot: number): Result<T, string> {
-    const index = this.slots[slot];
+  get(constructor: ElementConstructor<T>, slotIndex: number): Result<T, string> {
+    const index = this.slots[slotIndex];
     if (index === null || index === undefined) {
       return error("Invalid slot.");
     }
 
     const offset = index * this.elementByteSize;
-    const bytes = this.buffer.subarray(offset, offset + this.elementByteSize);
-
-    const result = this.deserialize(bytes);
-    if (!result.ok) {
-      return result;
-    }
-
-    return ok(result.value);
-  }
-
-  set(slot: number, value: T): Result<void, string> {
-    const index = this.slots[slot];
-    if (index === null || index === undefined) {
-      return error("Invalid slot.");
-    }
-
-    const offset = index * this.elementByteSize;
-    this.buffer.set(value.serialize(), offset);
-
-    return ok(undefined);
+    const element = new constructor(this.buffer, offset);
+    return ok(element);
   }
 }
