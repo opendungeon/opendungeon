@@ -57,4 +57,31 @@ export class TextureV3 {
 
     return ok(new TextureV3(rgba, width, height));
   }
+
+  static async fromBuffer(
+    buffer: Uint8Array<ArrayBuffer>,
+    type: string = "image/jpeg",
+  ): Promise<Result<TextureV3, string>> {
+    try {
+      const image = new Image();
+      const blob = new Blob([buffer], { type });
+      const load = new Promise((res, rej) => {
+        image.onload = res;
+        image.onerror = (reason) => {
+          rej(reason);
+        };
+      });
+      image.src = URL.createObjectURL(blob);
+      await load;
+
+      URL.revokeObjectURL(image.src);
+      return ok(new TextureV3(image, image.width, image.height));
+    } catch (e) {
+      return error(
+        e instanceof Error
+          ? e.message
+          : "Unknown error has occurred while loading texture from buffer.",
+      );
+    }
+  }
 }

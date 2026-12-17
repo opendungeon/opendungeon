@@ -41,6 +41,7 @@ export class ShaderV2 {
     private instanceBuffer: WebGLBuffer,
     private elementCount: number,
     private uniforms: Record<string, WebGLUniformLocation>,
+    private textureArray: WebGLTexture | undefined,
   ) {}
 
   static create(gl: WebGL2RenderingContext, mesh: Mesh): Result<ShaderV2, string> {
@@ -85,14 +86,31 @@ export class ShaderV2 {
         return error(`Failed to get attribute location for "${attribute.name}".`);
       }
 
-      gl.vertexAttribPointer(
-        location,
-        attribute.size,
-        attribute.type,
-        attribute.normalized,
-        mesh.vertexLayout.byteStride,
-        attribute.byteOffset,
-      );
+      // TODO: this switch should probably be a helper since it happens for the instance attributes as well
+      switch (attribute.type) {
+        case gl.INT:
+        case gl.UNSIGNED_INT:
+        case gl.SHORT:
+        case gl.UNSIGNED_SHORT:
+          gl.vertexAttribIPointer(
+            location,
+            attribute.size,
+            attribute.type,
+            mesh.vertexLayout.byteStride,
+            attribute.byteOffset,
+          );
+          break;
+        default:
+          gl.vertexAttribPointer(
+            location,
+            attribute.size,
+            attribute.type,
+            attribute.normalized,
+            mesh.vertexLayout.byteStride,
+            attribute.byteOffset,
+          );
+          break;
+      }
       gl.enableVertexAttribArray(location);
     }
 
@@ -153,44 +171,56 @@ export class ShaderV2 {
     }
 
     // gen textures
-    if (mesh.textures.length >= 1) {
-      const firstTexture = mesh.textures[0]!;
-      const { width, height } = firstTexture;
+    const textureArray =
+      mesh.textures.length < 1
+        ? undefined
+        : (() => {
+            const firstTexture = mesh.textures[0]!;
+            const { width, height } = firstTexture;
 
-      const textureArray = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, textureArray);
+            const textureArray = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, textureArray);
 
-      const levels = Math.floor(Math.log2(Math.max(width, height))) + 1;
-      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, width, height, mesh.textures.length);
+            const levels = Math.floor(Math.log2(Math.max(width, height))) + 1;
+            gl.texStorage3D(
+              gl.TEXTURE_2D_ARRAY,
+              levels,
+              gl.RGBA8,
+              width,
+              height,
+              mesh.textures.length,
+            );
 
-      for (let i = 0; i < mesh.textures.length; i++) {
-        const texture = mesh.textures[i]!;
-        if (texture.width !== width || texture.height !== height) {
-          return error("Cannot generate textures with differing dimensions.");
-        }
+            for (let i = 0; i < mesh.textures.length; i++) {
+              const texture = mesh.textures[i]!;
+              if (texture.width !== width || texture.height !== height) {
+                return error("Cannot generate textures with differing dimensions.");
+              }
 
-        gl.texSubImage3D(
-          gl.TEXTURE_2D_ARRAY,
-          0,
-          0,
-          0,
-          i,
-          width,
-          height,
-          1,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          texture.data as Uint8Array,
-        );
-      }
-      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+              gl.texSubImage3D(
+                gl.TEXTURE_2D_ARRAY,
+                0,
+                0,
+                0,
+                i,
+                width,
+                height,
+                1,
+                gl.RGBA,
+                gl.UNSIGNED_BYTE,
+                texture.data as Uint8Array,
+              );
+            }
+            gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
 
-      // repeat and nearest neighbor filtering
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    }
+            // repeat and nearest neighbor filtering
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+
+            return textureArray;
+          })();
 
     return ok(
       new ShaderV2(
@@ -201,6 +231,7 @@ export class ShaderV2 {
         instanceBuffer,
         elementCount,
         uniforms,
+        textureArray,
       ),
     );
   }
@@ -208,6 +239,9 @@ export class ShaderV2 {
   use(gl: WebGL2RenderingContext) {
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vertexArray);
+    if (this.textureArray) {
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.textureArray);
+    }
   }
 
   loadInstanceBuffer(gl: WebGL2RenderingContext, buffer: Uint8Array<ArrayBuffer>) {
@@ -220,6 +254,7 @@ export class ShaderV2 {
   }
 
   destroy(gl: WebGL2RenderingContext) {
+    gl.deleteTexture(this.textureArray ?? null);
     gl.deleteVertexArray(this.vertexArray);
     gl.deleteBuffer(this.vertexBuffer);
     gl.deleteBuffer(this.elementBuffer);

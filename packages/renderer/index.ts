@@ -10,6 +10,7 @@ import {
   VEC4_FLOAT_SIZE,
 } from "./src/consts";
 import { type BatchRenderElement, BaseRenderElement, type RenderElement } from "./src/element";
+import { StaticModelInstance, StaticModelMesh } from "./src/mesh/model/static";
 import { PlaneInstance, PlaneMesh } from "./src/mesh/plane";
 import DynamicModel from "./src/model/dynamic";
 import { getGLBChunks } from "./src/model/glb";
@@ -43,6 +44,8 @@ export {
   Scene,
   Shader,
   StaticModel,
+  StaticModelMesh,
+  StaticModelInstance,
   TextureV3 as Texture,
   vertex as basicVertexShader,
   fragment as basicFragmentShader,

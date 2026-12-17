@@ -70,3 +70,24 @@ export function tryMap<I, O, E>(
 
   return ok(values);
 }
+
+export async function tryMapAsync<I, O, E>(
+  iterable: Iterable<I>,
+  callbackfn: (value: I, index: number) => Promise<Result<O, E>>,
+): Promise<Result<O[], E>> {
+  const values = [];
+  let index = 0;
+
+  for (const value of iterable) {
+    const result = await callbackfn(value, index);
+    if (!result.ok) {
+      return result;
+    }
+
+    values.push(result.value);
+
+    index++;
+  }
+
+  return ok(values);
+}

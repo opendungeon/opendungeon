@@ -30,6 +30,9 @@ export class Scene {
   ) {
     this.meshGroups = [];
     this.lightSources = [];
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
   }
 
   clear() {
@@ -95,14 +98,15 @@ export class Scene {
 
   createMeshInstance<M extends Mesh>(
     meshId: MeshId,
-    constructor: MeshInstanceConstructor<M>,
   ): Result<{ instanceId: InstanceId; instance: MeshInstance<M> }, string> {
     const group = this.meshGroups.at(meshId) as MeshInstanceGroup<M>;
     if (group === undefined) {
       return error("Cannot create instance of an unregistered mesh.");
     }
 
-    const result = group.instances.create(constructor);
+    const result = group.instances.create(
+      group.mesh.getInstanceConstructor() as MeshInstanceConstructor<M>,
+    );
     if (!result.ok) {
       return result;
     }
@@ -123,5 +127,14 @@ export class Scene {
       group.mesh.getInstanceConstructor() as MeshInstanceConstructor<M>,
       instanceId,
     );
+  }
+
+  deleteMeshInstance(meshId: MeshId, instanceId: InstanceId): Result<void, string> {
+    const group = this.meshGroups.at(meshId);
+    if (group === undefined) {
+      return error("Unknown mesh ID.");
+    }
+
+    return group.instances.delete(instanceId);
   }
 }
