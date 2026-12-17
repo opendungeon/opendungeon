@@ -1,11 +1,9 @@
 import { DiceRoller, type Expression } from "#lib/diceroller.ts";
-import type { Turn } from "#lib/domain/turnorder.ts";
 import type { Coord } from "#lib/point.ts";
-import { unwrap } from "@opendungeon/result";
+import { error, ok, unwrap, type Result } from "@opendungeon/result";
 
-type Skill = {
-  name: string;
-  proficiency: "none" | "proficiency" | "expertise";
+export type Skill = {
+  expertise: boolean;
   modifier: number;
 };
 
@@ -22,6 +20,7 @@ type SpellSlot = {
 };
 
 export type Stats = {
+  proficiencyBonus: number;
   hitDieCount: number;
   maxHitPoints: number;
   currentHitPoints: number;
@@ -29,9 +28,8 @@ export type Stats = {
   initiativeModifier: number;
   armorClass: number;
   movementSpeed: number;
-  skills: Record<string, Skill>;
   abilityScores: Record<Ability, AbilityScore>;
-  spellSlots: SpellSlot[];
+  spellSlots: Record<number, SpellSlot>;
   damageTakenMultipliers: Record<string, number>;
 };
 
@@ -49,14 +47,14 @@ export type Inventory = {
   copper: number;
 };
 
-type Spell = {
+export type Spell = {
   name: string;
   level: number;
   school: string;
   actions: CharacterAction[];
 };
 
-type Feature = {
+export type Feature = {
   name: string;
   actions: CharacterAction[];
   effects: Effect[];
@@ -115,6 +113,7 @@ type ActionDestination = {
 };
 
 type CharacterAction = {
+  name: string;
   cost: ActionCost;
   destination: ActionDestination;
   effects: Effect[];
@@ -155,14 +154,13 @@ type Action = {
       type: "attack";
       attackModifier: number;
       damages: Damage[];
-      range: number;
     }
   | {
       type: "dash";
     }
   | {
       type: "magic";
-      slotLevel?: number;
+      spellLevel?: number;
     }
 );
 
@@ -207,47 +205,54 @@ type Duration =
       alwaysActive?: boolean;
     };
 
-type SaveDamage = {
-  damages: Damage[];
-  onSuccessRatio: number;
-};
-
-type Effect = {
+type BaseEffect = {
+  name: string;
   isActive: boolean;
   triggers: Trigger[];
   duration?: Duration;
   activeAt?: Date;
-} & (
-  | {
-      type: "damage";
-      damages: Damage[];
-    }
-  | {
-      type: "heal";
-      quantity: Expression;
-    }
-  | {
-      type: "roll";
-      rollTypes: RollType[];
-      quantity: Expression;
-      operation: "add" | "subtract";
-      rollMethod?: "advantage" | "disadvantage";
-    }
-  | {
-      type: "save";
-      ability: Ability;
-      successEffects: Effect[];
-      failureEffects: Effect[];
-      saveDamage?: SaveDamage;
-      endOnSuccess?: boolean;
-    }
-  | {
-      type: "stat";
-      stat: string;
-      quantity: Expression;
-      operation: "add" | "subtract";
-    }
-);
+};
+
+type DamageEffect = BaseEffect & {
+  type: "damage";
+  damages: Damage[];
+};
+
+type HealEffect = BaseEffect & {
+  type: "heal";
+  quantity: Expression;
+};
+
+type RollEffect = BaseEffect & {
+  type: "roll";
+  rollTypes: RollType[];
+  quantity: Expression;
+  operation: "add" | "subtract" | "replace";
+  rollMethod?: "advantage" | "disadvantage";
+};
+
+type SaveDamage = BaseEffect & {
+  damages: Damage[];
+  onSuccessRatio: number;
+};
+
+type SaveEffect = BaseEffect & {
+  type: "save";
+  ability: Ability;
+  successEffects: Effect[];
+  failureEffects: Effect[];
+  saveDamage?: SaveDamage;
+  endOnSuccess?: boolean;
+};
+
+type StatEffect = BaseEffect & {
+  type: "stat";
+  stat: string[];
+  quantity: Expression;
+  operation: "add" | "subtract" | "replace";
+};
+
+export type Effect = DamageEffect | HealEffect | RollEffect | SaveEffect | StatEffect;
 
 type HitDie = "d6" | "d8" | "d10" | "d12";
 
@@ -264,6 +269,7 @@ export class Character {
   private _baseStats: Stats;
   private _currentStats: Stats;
   private _inventory: Inventory;
+  private _skills: Skill[];
   private _spells: Spell[];
   private _features: Feature[];
   private _effects: Effect[];
@@ -279,6 +285,7 @@ export class Character {
     baseStats: Stats,
     currentStats: Stats,
     inventory: Inventory,
+    skills: Skill[],
     spells: Spell[],
     features: Feature[],
     effects: Effect[],
@@ -293,6 +300,7 @@ export class Character {
     this._baseStats = baseStats;
     this._currentStats = currentStats;
     this._inventory = inventory;
+    this._skills = skills;
     this._spells = spells;
     this._features = features;
     this._effects = effects;
@@ -322,6 +330,10 @@ export class Character {
     return this._inventory;
   }
 
+  get skills(): Skill[] {
+    return this._skills;
+  }
+
   get spells(): Spell[] {
     return this._spells;
   }
@@ -334,36 +346,58 @@ export class Character {
     return this._effects;
   }
 
-  getStat(stat: keyof Stats, turn?: Turn): number {
-    const applicableEffects = this._effects.filter(
-      ({ wasTriggered, type }) => wasTriggered && type.type === "stat" && type.stat === stat,
-    );
-
-    const currentStat = this._currentStats[stat];
-    const effectedStat = applicableEffects.reduce(
-      (accumulatedValue, effect) =>
-        accumulatedValue +
-        unwrap(DiceRoller.fromExpression((effect.type as StatEffect).quantity).evaluate()).total,
-      currentStat,
-    );
-    if (!turn || !Object.keys(turn.usedResources).includes(stat)) {
-      return effectedStat;
+  private unwrapStat(stat: string[], base: boolean): Result<number, string> {
+    let current: number | any;
+    try {
+      current = base
+        ? this._baseStats[stat[0] as keyof Stats]
+        : this._currentStats[stat[0] as keyof Stats];
+    } catch {
+      return error("Stat not found.");
     }
 
-    return Math.max(0, effectedStat - turn.usedResources[stat as keyof Turn["usedResources"]]);
+    if (typeof current === "number") {
+      return ok(current);
+    }
+
+    for (let i = 1; i < stat.length; i++) {
+      const inner = current[stat[i]];
+      if (typeof current !== "number") {
+        current = inner;
+        continue;
+      }
+
+      return ok(inner);
+    }
+
+    return error("Stat not found.");
   }
 
-  useItem(item: InventoryItem, action: string, target: Target) {
-    // build an Action
-    // call performAction
-  }
+  getStat(stat: string[]): Result<number, string> {
+    const applicableEffects = this._effects.filter(
+      (effect) => effect.isActive && effect.type === "stat" && effect.stat === stat,
+    );
 
-  castSpell(spell: Spell, action: string, target: Target) {
-    // same as above
-  }
+    let result = this.unwrapStat(stat, false);
+    if (!result.ok) {
+      return error(result.error);
+    }
+    const currentStat = applicableEffects.reduce((accumulatedValue, effect) => {
+      const effectTotal = unwrap(
+        DiceRoller.fromExpression((effect as StatEffect).quantity).evaluate(),
+      ).total;
+      switch ((effect as StatEffect).operation) {
+        case "add":
+          return accumulatedValue + effectTotal;
+        case "subtract":
+          return accumulatedValue - effectTotal;
+        case "replace":
+        default:
+          return effectTotal;
+      }
+    }, result.value);
 
-  useFeature(feature: Feature, action: string, target: Target) {
-    // same as above
+    return ok(Math.max(0, currentStat));
   }
 }
 
