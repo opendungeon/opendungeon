@@ -17,7 +17,7 @@
     MAXIMUM_SCALE,
     MINIMUM_SCALE,
   } from "#lib/game/index.ts";
-  import { Point, degToRad } from "#lib/point.ts";
+  import { Point, degToRad, radToDeg } from "#lib/point.ts";
   import Rectangle from "#lib/rectangle.ts";
   import type { LevelData } from "#lib/server/database/levels.ts";
   import Tile from "#lib/tile.ts";
@@ -385,6 +385,8 @@
           selectedDecorationCells = [];
         } else {
           selectedDecorationCells = [targetCoord];
+          rotation = radToDeg(targetCell.decoration.rotation);
+          scale = targetCell.decoration.scale;
         }
       }
     }
@@ -796,11 +798,17 @@
             onpointerup={() => {
               draggingDecoration = null;
             }}
+            ondragstart={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            draggable={false}
             class="grid size-16 justify-center"
           >
             <span class="sr-only">{displayName}</span>
             <StaticModelViewer
               autoRotate
+              draggable={false}
               modelUri={uri}
               width={64}
               height={64}
