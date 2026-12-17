@@ -3,42 +3,43 @@ import type { Turn } from "#lib/domain/turnorder.ts";
 import type { Coord } from "#lib/point.ts";
 import { unwrap } from "@opendungeon/result";
 
+type Skill = {
+  name: string;
+  proficiency: "none" | "proficiency" | "expertise";
+  modifier: number;
+};
+
+type Ability = "strength" | "dexterity" | "constitution" | "wisdom" | "intelligence" | "charisma";
+
+type AbilityScore = {
+  value: number;
+  modifier: number;
+};
+
+type SpellSlot = {
+  slotMaximum: number;
+  currentSlots: number;
+};
+
 export type Stats = {
-  movement: number;
   hitDieCount: number;
   maxHitPoints: number;
   currentHitPoints: number;
   temporaryHitPoints: number;
   initiativeModifier: number;
   armorClass: number;
-  charisma: number;
-  constitution: number;
-  dexterity: number;
-  intelligence: number;
-  strength: number;
-  wisdom: number;
-  actions: number;
-  bonusActions: number;
-  spellSlot1: number;
-  spellSlot2: number;
-  spellSlot3: number;
-  spellSlot4: number;
-  spellSlot5: number;
-  spellSlot6: number;
-  spellSlot7: number;
-  spellSlot8: number;
-  spellSlot9: number;
+  movementSpeed: number;
+  skills: Record<string, Skill>;
+  abilityScores: Record<Ability, AbilityScore>;
+  spellSlots: SpellSlot[];
+  damageTakenMultipliers: Record<string, number>;
 };
-
-type ItemAction = {};
-
-type ItemPassive = {};
 
 type InventoryItem = {
   name: string;
   types: string[];
-  actions: ItemAction[];
-  passives: ItemPassive[];
+  actions: CharacterAction[];
+  passives: Effect[];
 };
 
 export type Inventory = {
@@ -46,6 +47,19 @@ export type Inventory = {
   gold: number;
   silver: number;
   copper: number;
+};
+
+type Spell = {
+  name: string;
+  level: number;
+  school: string;
+  actions: CharacterAction[];
+};
+
+type Feature = {
+  name: string;
+  actions: CharacterAction[];
+  effects: Effect[];
 };
 
 type DamageType =
@@ -63,105 +77,177 @@ type DamageType =
   | "necrotic"
   | "radiant";
 
-type ActionCost = {
-  stat: keyof Stats;
-  quantity: number;
+type Damage = {
+  type: DamageType;
+  quantity: Expression;
+  ignoresResistance: boolean;
 };
 
-export type Action =
+type ActionCost = "action" | "bonusAction";
+
+type EntityType = "self" | "creature" | "object";
+
+type Shape =
   | {
-      type: "attack";
-      cost: ActionCost;
-      attackRoll: Expression;
-      damageRoll: Expression;
-      damageType: DamageType;
-      effects: Effect[];
+      type: "line";
+      width: number;
+      height: number;
     }
   | {
-      type: "move";
-      cost: ActionCost;
+      type: "circle";
+      radius: number;
+    }
+  | {
+      type: "square";
+      width: number;
+    }
+  | {
+      type: "cone";
+      length: number;
+    };
+
+type ActionDestination = {
+  quantity?: Expression;
+  entityTypes: EntityType[];
+  range: number;
+  shape?: Shape;
+  relation?: "ally" | "enemy";
+};
+
+type CharacterAction = {
+  cost: ActionCost;
+  destination: ActionDestination;
+  effects: Effect[];
+} & (
+  | {
+      type: "attack";
+      damages: Damage[];
+    }
+  | {
+      type: "spellProxy";
+      spell: string;
+      spellLevel: number;
+    }
+  | {
+      type: "other";
+    }
+);
+
+type Target =
+  | {
+      type: "creature";
+      targetIds: string[];
+    }
+  | {
+      type: "space";
+      origin: Coord;
+      shape?: Shape;
+    };
+
+type ActionType = "attack" | "dash" | "magic";
+
+type Action = {
+  cost: ActionCost;
+  destination: ActionDestination;
+  effects: Effect[];
+} & (
+  | {
+      type: "attack";
+      attackModifier: number;
+      damages: Damage[];
+      range: number;
     }
   | {
       type: "dash";
-      cost: ActionCost;
-    }
-  | {
-      type: "utilize";
-      cost: ActionCost;
     }
   | {
       type: "magic";
-      cost: ActionCost;
-    };
-
-type EffectRollModifier =
-  | {
-      type: "advantage";
+      slotLevel?: number;
     }
-  | {
-      type: "disadvantage";
-    }
-  | {
-      type: "static";
-      quantity: Expression;
-    };
+);
 
-export type StatEffect = {
-  type: "stat";
-  stat: keyof Stats;
-  quantity: Expression;
-};
+type RollType = "abilityCheck" | "savingThrow" | "attackRoll" | "damageRoll";
 
-type RollEffect = {
-  type: "roll";
-  rollType: "abilityCheck" | "attackRoll" | "savingThrow";
-  modifier: EffectRollModifier;
-};
-
-type DamageEffect = {
-  type: "damage";
-  damageType: DamageType;
-  quantity: Expression;
-};
-
-type HealEffect = {
-  type: "heal";
-  quantity: Expression;
-};
-
-type EffectType = StatEffect | RollEffect | DamageEffect | HealEffect;
-
-type EffectTrigger =
-  | {
-      type: "immediate";
-    }
+type Trigger = {
+  onTrigger: "activate" | "deactivate" | "remove";
+} & (
   | {
       type: "turn";
-      time: "start" | "end";
+      timing: "start" | "end";
+      roundOffset: number;
     }
   | {
-      type: "act";
-      action: Action["type"];
+      type: "roll";
+      rollTypes: RollType[];
+      result: "success" | "failure";
     }
   | {
-      type: "effect"; // todo: protect against recursion/loops
-      name: string;
+      type: "action";
+      actionType: ActionType;
+      affectsTarget?: boolean;
     }
   | {
-      type: "statChange";
-      stat: keyof Stats;
-      direction: "above" | "below";
+      type: "move";
       threshold: number;
+    }
+);
+
+type Duration =
+  | {
+      type: "time";
+      quantity: Expression;
+      unit: "second" | "minute" | "hour" | "day" | "week" | "month" | "year";
+    }
+  | {
+      type: "rest";
+      restType: "short" | "long";
+    }
+  | {
+      type: "active";
+      alwaysActive?: boolean;
     };
 
-export type Effect = {
-  name: string;
-  type: EffectType;
-  triggers: EffectTrigger[];
-  wasTriggered: boolean;
-  visibility: "none" | "private" | "public";
-  duration: number;
+type SaveDamage = {
+  damages: Damage[];
+  onSuccessRatio: number;
 };
+
+type Effect = {
+  isActive: boolean;
+  triggers: Trigger[];
+  duration?: Duration;
+  activeAt?: Date;
+} & (
+  | {
+      type: "damage";
+      damages: Damage[];
+    }
+  | {
+      type: "heal";
+      quantity: Expression;
+    }
+  | {
+      type: "roll";
+      rollTypes: RollType[];
+      quantity: Expression;
+      operation: "add" | "subtract";
+      rollMethod?: "advantage" | "disadvantage";
+    }
+  | {
+      type: "save";
+      ability: Ability;
+      successEffects: Effect[];
+      failureEffects: Effect[];
+      saveDamage?: SaveDamage;
+      endOnSuccess?: boolean;
+    }
+  | {
+      type: "stat";
+      stat: string;
+      quantity: Expression;
+      operation: "add" | "subtract";
+    }
+);
 
 type HitDie = "d6" | "d8" | "d10" | "d12";
 
@@ -177,6 +263,9 @@ export class Character {
   private _currentLevelId: string;
   private _baseStats: Stats;
   private _currentStats: Stats;
+  private _inventory: Inventory;
+  private _spells: Spell[];
+  private _features: Feature[];
   private _effects: Effect[];
 
   constructor(
@@ -189,6 +278,9 @@ export class Character {
     coord: Coord,
     baseStats: Stats,
     currentStats: Stats,
+    inventory: Inventory,
+    spells: Spell[],
+    features: Feature[],
     effects: Effect[],
   ) {
     this.id = id;
@@ -200,6 +292,9 @@ export class Character {
     this.coord = coord;
     this._baseStats = baseStats;
     this._currentStats = currentStats;
+    this._inventory = inventory;
+    this._spells = spells;
+    this._features = features;
     this._effects = effects;
   }
 
@@ -223,6 +318,18 @@ export class Character {
     return this._currentStats;
   }
 
+  get inventory(): Inventory {
+    return this._inventory;
+  }
+
+  get spells(): Spell[] {
+    return this._spells;
+  }
+
+  get features(): Feature[] {
+    return this._features;
+  }
+
   get effects(): Effect[] {
     return this._effects;
   }
@@ -244,6 +351,19 @@ export class Character {
     }
 
     return Math.max(0, effectedStat - turn.usedResources[stat as keyof Turn["usedResources"]]);
+  }
+
+  useItem(item: InventoryItem, action: string, target: Target) {
+    // build an Action
+    // call performAction
+  }
+
+  castSpell(spell: Spell, action: string, target: Target) {
+    // same as above
+  }
+
+  useFeature(feature: Feature, action: string, target: Target) {
+    // same as above
   }
 }
 
