@@ -73,7 +73,7 @@ export class Level {
   }
 
   at(x: number, y: number) {
-    return this.grid[y][x];
+    return this.grid[y]?.[x];
   }
 
   shortestPath(from: Point, to: Point): { path: Point[]; cost: number } {
