@@ -45,7 +45,7 @@ export default class Tile implements BatchRenderElement {
         ],
       },
       {
-        byteStride: MAT4_FLOAT_SIZE * FLOAT_BYTE_SIZE + VEC4_FLOAT_SIZE * FLOAT_BYTE_SIZE,
+        byteStride: FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE),
         attributes: [
           {
             name: "a_model",

@@ -473,6 +473,10 @@ function loadMeshes(
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
 
+      if (indices === undefined) {
+        return error("Primitive index is required.");
+      }
+
       const indicesAccessor = accessors[indices]!;
       const indicesBuf = buffers[indicesAccessor.bufferView]!;
       const indicesView = bufferViews[indicesAccessor.bufferView]!;

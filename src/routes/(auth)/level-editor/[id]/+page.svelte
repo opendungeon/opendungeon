@@ -30,7 +30,7 @@
     OrthographicCamera,
     type Camera,
     StaticModel,
-    Texture,
+    OldTexture,
   } from "@opendungeon/renderer";
   import { expect } from "@opendungeon/result";
   import * as GLM from "gl-matrix";
@@ -108,7 +108,7 @@
     tileId = renderer.createElement(Tile);
 
     loadingCount++;
-    renderer.loadTexture("system.plain", new Texture(1, 1)).then(() => loadingCount--);
+    renderer.loadTexture("system.plain", new OldTexture(1, 1)).then(() => loadingCount--);
 
     const textureUriLookup = Object.entries(cellTextures).reduce<Record<string, string>>(
       (prev, [key, { uri }]) => {

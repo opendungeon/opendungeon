@@ -41,9 +41,9 @@
     type Camera,
     DynamicModel,
     ModelInstance,
+    OldTexture,
     PerspectiveCamera,
     Renderer,
-    Texture,
   } from "@opendungeon/renderer";
   import { tryFetch, unwrap } from "@opendungeon/result";
   import * as GLM from "gl-matrix";
@@ -126,7 +126,7 @@
     Promise.all([
       renderer.createDynamicGLBElement("/assets/models/human.male.glb"),
       renderer.createElement(Billboard),
-      renderer.loadTexture("system.plain", new Texture(1, 1)),
+      renderer.loadTexture("system.plain", new OldTexture(1, 1)),
       renderer.loadTexture("indicator.ping", "/assets/textures/indicator.ping.webp", {
         mode: "nearest",
       }),
