@@ -125,7 +125,7 @@ export class BaseRenderElement implements RenderElement {
           type,
           normalized,
           instanceLayout.byteStride,
-          byteOffset + l * size * sizeof(this.shader.gl, type),
+          byteOffset + l * size * sizeof(type),
         );
         this.shader.gl.enableVertexAttribArray(base + l);
         this.shader.gl.vertexAttribDivisor(base + l, 1);

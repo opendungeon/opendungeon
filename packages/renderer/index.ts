@@ -20,7 +20,7 @@ import StaticModel from "./src/model/static";
 import Renderer from "./src/renderer";
 import { Scene } from "./src/scene";
 import Shader from "./src/shader";
-import { TextureV3 } from "./src/texture";
+import Texture, { TextureV3 } from "./src/texture";
 
 export {
   FLOAT_BYTE_SIZE,
@@ -47,6 +47,7 @@ export {
   StaticModelMesh,
   StaticModelInstance,
   TextureV3 as Texture,
+  Texture as OldTexture,
   vertex as basicVertexShader,
   fragment as basicFragmentShader,
   getGLBChunks,
