@@ -10,7 +10,7 @@ export interface Mesh<I = unknown> {
   vertexShader: string;
   fragmentShader: string;
   vertexAttributes: ArrayBuffer;
-  indices: Uint16Array<ArrayBuffer>; // TODO: may be better to make this a raw ArrayBuffer
+  indices: Uint32Array<ArrayBuffer>;
   vertexLayout: VertexLayout;
   instanceLayout: InstanceLayout;
   textures: TextureV3[];

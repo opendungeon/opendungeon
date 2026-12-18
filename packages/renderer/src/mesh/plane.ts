@@ -104,7 +104,7 @@ export class PlaneMesh implements Mesh<PlaneInstance> {
     0.5, 0.5, 0.0, 0.5, -0.5, 0.0, -0.5, -0.5, 0.0, -0.5, 0.5, 0.0,
   ]).buffer;
 
-  readonly indices = new Uint16Array([3, 1, 0, 3, 2, 1]);
+  readonly indices = new Uint32Array([3, 1, 0, 3, 2, 1]);
 
   readonly vertexLayout: VertexLayout = {
     byteStride: FLOAT_BYTE_SIZE * VEC3_FLOAT_SIZE,

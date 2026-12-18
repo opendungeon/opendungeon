@@ -112,7 +112,7 @@ export class GLTFLoader {
   }
 
   getStaticAttributes(): Result<
-    { vertexAttributes: ArrayBuffer; indices: Uint16Array<ArrayBuffer> },
+    { vertexAttributes: ArrayBuffer; indices: Uint32Array<ArrayBuffer> },
     string
   > {
     const defaultScene = this.scenes[this.scene];
@@ -183,7 +183,7 @@ export class GLTFLoader {
       view.setInt32(0, selectedTexture, true);
     }
 
-    return ok({ indices: new Uint16Array(indices), vertexAttributes });
+    return ok({ indices: new Uint32Array(indices), vertexAttributes });
   }
 
   private calculateNodePrimitiveAttributes(
@@ -322,8 +322,56 @@ export class GLTFLoader {
 
     const attributes: PrimitiveAttributes[] = [];
 
-    // TODO: move this into a helper
-    let indices = Array.from({ length: positionAccessor.count }, (_, i) => i);
+    const indicesResult = this.getPrimitiveIndices(primitive, positionAccessor, globalTransform);
+    if (!indicesResult.ok) {
+      return indicesResult;
+    }
+    const indices = indicesResult.value;
+
+    for (let i = 0; i < positionAccessor.count; i++) {
+      const positionByteOffset = i * positionBuffer.stride;
+      const localPosition = new Float32Array(
+        positionBuffer.bytes.buffer,
+        positionBuffer.bytes.byteOffset + positionByteOffset,
+        VEC3_FLOAT_SIZE,
+      );
+      const vertexPosition = GLM.vec3.transformMat4(
+        GLM.vec3.create(),
+        localPosition,
+        globalTransform,
+      );
+
+      const normalByteOffset = i * normalBuffer.stride;
+      const localNormal = new Float32Array(
+        normalBuffer.bytes.buffer,
+        normalBuffer.bytes.byteOffset + normalByteOffset,
+        VEC3_FLOAT_SIZE,
+      );
+      const normal = GLM.vec3.transformMat3(GLM.vec3.create(), localNormal, normalMatrix);
+      GLM.vec3.normalize(normal, normal);
+
+      const texCoordByteOffset = i * (texCoordBuffer?.stride ?? 0);
+      const texCoord = !texCoordBuffer
+        ? new Float32Array([0, 0])
+        : new Float32Array(
+            texCoordBuffer.bytes.buffer,
+            texCoordBuffer.bytes.byteOffset + texCoordByteOffset,
+            VEC2_FLOAT_SIZE,
+          );
+
+      attributes.push({ vertexPosition, normal, texCoord, color, selectedTexture });
+    }
+
+    return ok({ attributes, indices });
+  }
+
+  private getPrimitiveIndices(
+    primitive: GLTFPrimitive,
+    accessor: GLTFAccessor,
+    globalTransform: GLM.mat4,
+  ): Result<number[], string> {
+    let indices = Array.from({ length: accessor.count }, (_, i) => i);
+
     if (primitive.indices !== undefined) {
       const accessor = this.accessors[primitive.indices];
       if (accessor === undefined) {
@@ -368,40 +416,6 @@ export class GLTFLoader {
       }
     }
 
-    for (let i = 0; i < positionAccessor.count; i++) {
-      const positionByteOffset = i * positionBuffer.stride;
-      const localPosition = new Float32Array(
-        positionBuffer.bytes.buffer,
-        positionBuffer.bytes.byteOffset + positionByteOffset,
-        VEC3_FLOAT_SIZE,
-      );
-      const vertexPosition = GLM.vec3.transformMat4(
-        GLM.vec3.create(),
-        localPosition,
-        globalTransform,
-      );
-
-      const normalByteOffset = i * normalBuffer.stride;
-      const localNormal = new Float32Array(
-        normalBuffer.bytes.buffer,
-        normalBuffer.bytes.byteOffset + normalByteOffset,
-        VEC3_FLOAT_SIZE,
-      );
-      const normal = GLM.vec3.transformMat3(GLM.vec3.create(), localNormal, normalMatrix);
-      GLM.vec3.normalize(normal, normal);
-
-      const texCoordByteOffset = i * (texCoordBuffer?.stride ?? 0);
-      const texCoord = !texCoordBuffer
-        ? new Float32Array([0, 0])
-        : new Float32Array(
-            texCoordBuffer.bytes.buffer,
-            texCoordBuffer.bytes.byteOffset + texCoordByteOffset,
-            VEC2_FLOAT_SIZE,
-          );
-
-      attributes.push({ vertexPosition, normal, texCoord, color, selectedTexture });
-    }
-
-    return ok({ attributes, indices });
+    return ok(indices);
   }
 }

@@ -86,36 +86,19 @@ export class ShaderV2 {
         return error(`Failed to get attribute location for "${attribute.name}".`);
       }
 
-      // TODO: this switch should probably be a helper since it happens for the instance attributes as well
-      switch (attribute.type) {
-        case gl.INT:
-        case gl.UNSIGNED_INT:
-        case gl.SHORT:
-        case gl.UNSIGNED_SHORT:
-          gl.vertexAttribIPointer(
-            location,
-            attribute.size,
-            attribute.type,
-            mesh.vertexLayout.byteStride,
-            attribute.byteOffset,
-          );
-          break;
-        default:
-          gl.vertexAttribPointer(
-            location,
-            attribute.size,
-            attribute.type,
-            attribute.normalized,
-            mesh.vertexLayout.byteStride,
-            attribute.byteOffset,
-          );
-          break;
-      }
+      loadAttributePointer(
+        gl,
+        attribute.type,
+        location,
+        attribute.size,
+        attribute.normalized,
+        mesh.vertexLayout.byteStride,
+        attribute.byteOffset,
+      );
       gl.enableVertexAttribArray(location);
     }
 
-    // bind instance layout if exists
-    let instanceSize = 0;
+    // bind instance layout
     gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
 
     for (let i = 0; i < mesh.instanceLayout.attributes.length; i++) {
@@ -123,40 +106,25 @@ export class ShaderV2 {
         mesh.instanceLayout.attributes[i]!;
       const locations = attribute.locations ?? 1;
 
-      instanceSize += size * locations;
-
       const base = gl.getAttribLocation(program, name);
       if (base === -1) {
         return error(`Failed to get attribute location for "${name}".`);
       }
 
       for (let l = 0; l < locations; l++) {
-        switch (type) {
-          case gl.INT:
-          case gl.UNSIGNED_INT:
-          case gl.SHORT:
-          case gl.UNSIGNED_SHORT:
-            gl.vertexAttribIPointer(
-              base + l,
-              size,
-              type,
-              mesh.instanceLayout.byteStride,
-              byteOffset + l * size * sizeof(type),
-            );
-            break;
-          default:
-            gl.vertexAttribPointer(
-              base + l,
-              size,
-              type,
-              normalized,
-              mesh.instanceLayout.byteStride,
-              byteOffset + l * size * sizeof(type),
-            );
-            break;
-        }
-        gl.enableVertexAttribArray(base + l);
-        gl.vertexAttribDivisor(base + l, 1);
+        const location = base + l;
+        const offset = byteOffset + l * size * sizeof(type);
+        loadAttributePointer(
+          gl,
+          type,
+          location,
+          size,
+          normalized,
+          mesh.instanceLayout.byteStride,
+          offset,
+        );
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribDivisor(location, 1);
       }
     }
 
@@ -250,7 +218,7 @@ export class ShaderV2 {
   }
 
   drawInstances(gl: WebGL2RenderingContext, count: number) {
-    gl.drawElementsInstanced(gl.TRIANGLES, this.elementCount, gl.UNSIGNED_SHORT, 0, count);
+    gl.drawElementsInstanced(gl.TRIANGLES, this.elementCount, gl.UNSIGNED_INT, 0, count);
   }
 
   destroy(gl: WebGL2RenderingContext) {
@@ -288,4 +256,26 @@ function compileShaderSource(
   }
 
   return shader;
+}
+
+function loadAttributePointer(
+  gl: WebGL2RenderingContext,
+  type: number,
+  location: number,
+  size: number,
+  normalized: boolean,
+  byteStride: number,
+  byteOffset: number,
+) {
+  switch (type) {
+    case gl.INT:
+    case gl.UNSIGNED_INT:
+    case gl.SHORT:
+    case gl.UNSIGNED_SHORT:
+      gl.vertexAttribIPointer(location, size, type, byteStride, byteOffset);
+      break;
+    default:
+      gl.vertexAttribPointer(location, size, type, normalized, byteStride, byteOffset);
+      break;
+  }
 }

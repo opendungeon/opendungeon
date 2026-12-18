@@ -143,7 +143,7 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
     readonly vertexShader: string,
     readonly fragmentShader: string,
     readonly vertexAttributes: ArrayBuffer,
-    readonly indices: Uint16Array<ArrayBuffer>,
+    readonly indices: Uint32Array<ArrayBuffer>,
     readonly textures: TextureV3[],
   ) {}
 
