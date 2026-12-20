@@ -1,21 +1,21 @@
 import type { Camera } from "./camera";
 import type { Color } from "./color";
+import { MAX_INSTANCE_COUNT, MAX_DYNAMIC_INSTANCE_COUNT, MAX_MESH_COUNT } from "./consts";
 import { DenseSlotMap } from "./denseslotmap";
 import type { LightSource } from "./lightsource";
-import type { Mesh, MeshInstance, MeshInstanceConstructor } from "./mesh";
+import type { Mesh } from "./mesh";
+import { JOINT_BYTE_SIZE } from "./mesh/model/skeleton";
 import { ShaderV2 } from "./mesh/shader";
 import { error, ok, type Result } from "@opendungeon/result";
-
-const MAX_MESH_COUNT = 100;
-const MAX_INSTANCE_COUNT = 10_000;
 
 export type MeshId = number;
 export type InstanceId = number;
 
-type MeshInstanceGroup<M extends Mesh = Mesh> = {
+export type MeshInstanceGroup<M extends Mesh = Mesh> = {
   mesh: M;
   shader: ShaderV2;
-  instances: DenseSlotMap<MeshInstance<M>>;
+  instances: DenseSlotMap;
+  palettes?: DenseSlotMap;
 };
 
 export class Scene {
@@ -65,6 +65,10 @@ export class Scene {
       }
 
       group.shader.use(this.gl);
+      if (group.palettes) {
+        // TODO: only load the palettes that have changed (bufferSubData). this will get very expensive.
+        group.shader.loadPaletteBuffer(this.gl, group.palettes.bytes);
+      }
 
       // set camera
       group.shader.setCamera(this.gl, this.camera);
@@ -87,52 +91,79 @@ export class Scene {
     }
 
     const meshId = this.meshGroups.length;
+    const palettes = !mesh.rig
+      ? undefined
+      : new DenseSlotMap(JOINT_BYTE_SIZE * mesh.rig.nodeCount, MAX_DYNAMIC_INSTANCE_COUNT);
     this.meshGroups.push({
       instances: new DenseSlotMap(mesh.instanceByteLength, MAX_INSTANCE_COUNT),
       shader: shaderResult.value,
+      palettes,
       mesh,
     });
 
     return ok(meshId);
   }
 
-  createMeshInstance<M extends Mesh>(
-    meshId: MeshId,
-  ): Result<{ instanceId: InstanceId; instance: MeshInstance<M> }, string> {
+  createMeshInstance<M extends Mesh>(meshId: MeshId): Result<number, string> {
     const group = this.meshGroups.at(meshId) as MeshInstanceGroup<M>;
     if (group === undefined) {
       return error("Cannot create instance of an unregistered mesh.");
     }
 
-    const result = group.instances.create(
-      group.mesh.getInstanceConstructor() as MeshInstanceConstructor<M>,
-    );
+    const instanceBuffer = group.mesh.defaultInstanceBuffer;
+    const result = group.instances.create(instanceBuffer);
     if (!result.ok) {
       return result;
     }
 
-    return ok({ instanceId: result.value.slotIndex, instance: result.value.element });
+    if (group.palettes && group.mesh.rig) {
+      const palette = group.mesh.rig.nodeTransforms;
+      const buffer = new Uint8Array(palette.buffer, palette.byteOffset, palette.byteLength);
+      const jointsResult = group.palettes.create(buffer);
+      if (!jointsResult.ok) {
+        return jointsResult;
+      }
+
+      if (result.value !== jointsResult.value) {
+        return error("Instance and joints buffers are out of sync.");
+      }
+    }
+
+    return ok(result.value);
   }
 
-  getMeshInstance<M extends Mesh>(
-    meshId: MeshId,
-    instanceId: InstanceId,
-  ): Result<MeshInstance<M>, string> {
-    const group = this.meshGroups.at(meshId) as MeshInstanceGroup<M>;
+  getMeshInstance<I>(meshId: MeshId, instanceId: InstanceId): Result<I, string> {
+    const group = this.meshGroups.at(meshId) as MeshInstanceGroup<Mesh<I>>;
     if (group === undefined) {
       return error("Unknown mesh ID.");
     }
 
-    return group.instances.get(
-      group.mesh.getInstanceConstructor() as MeshInstanceConstructor<M>,
-      instanceId,
-    );
+    const instanceBufferResult = group.instances.get(instanceId);
+    if (!instanceBufferResult.ok) {
+      return instanceBufferResult;
+    }
+    const instanceBuffer = instanceBufferResult.value;
+
+    const jointsBufferResult = group.palettes?.get(instanceId);
+    if (jointsBufferResult && !jointsBufferResult.ok) {
+      return jointsBufferResult;
+    }
+    const jointsBuffer = jointsBufferResult?.value;
+
+    return group.mesh.createInstanceFromBuffers(instanceBuffer, jointsBuffer);
   }
 
   deleteMeshInstance(meshId: MeshId, instanceId: InstanceId): Result<void, string> {
     const group = this.meshGroups.at(meshId);
     if (group === undefined) {
       return error("Unknown mesh ID.");
+    }
+
+    if (group.palettes) {
+      const result = group.palettes.delete(instanceId);
+      if (!result.ok) {
+        return result;
+      }
     }
 
     return group.instances.delete(instanceId);

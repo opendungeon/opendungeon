@@ -1,14 +1,12 @@
 import type { Mesh } from "..";
 import {
   FLOAT_BYTE_SIZE,
-  INT_BYTE_SIZE,
   MAT4_FLOAT_SIZE,
   VEC2_FLOAT_SIZE,
   VEC3_FLOAT_SIZE,
   VEC4_FLOAT_SIZE,
 } from "../../consts";
-import type { ElementConstructor } from "../../denseslotmap";
-import { GLTFLoader } from "../../loader/gltf";
+import { GLTFLoader, STATIC_ATTRIBUTES_BYTE_LENGTH } from "../../loader/gltf";
 import { TextureV3 } from "../../texture";
 import { type InstanceLayout, type VertexLayout } from "../shader";
 import { ok, type Result } from "@opendungeon/result";
@@ -16,12 +14,19 @@ import * as GLM from "gl-matrix";
 
 export class StaticModelInstance {
   private floats: Float32Array<ArrayBuffer>;
+
+  constructor(buffer: ArrayBuffer, byteOffset: number = 0) {
+    this.floats = new Float32Array(buffer, byteOffset, MAT4_FLOAT_SIZE);
+  }
+
   static get byteLength(): number {
     return FLOAT_BYTE_SIZE * MAT4_FLOAT_SIZE;
   }
 
-  constructor(buffer: ArrayBuffer, byteOffset: number = 0) {
-    this.floats = new Float32Array(buffer, byteOffset, MAT4_FLOAT_SIZE);
+  static get defaultBuffer(): Uint8Array<ArrayBuffer> {
+    const buffer = new Float32Array(MAT4_FLOAT_SIZE);
+    buffer.set(GLM.mat4.create());
+    return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   }
 
   set transform(transform: GLM.mat4) {
@@ -32,7 +37,7 @@ export class StaticModelInstance {
 export class StaticModelMesh implements Mesh<StaticModelInstance> {
   readonly instanceByteLength = StaticModelInstance.byteLength;
 
-  readonly vertexShader = `#version 300 es
+  readonly vertexShader = `
   in vec3 a_vertex_position;
   in vec3 a_normal;
   in vec2 a_tex_coord;
@@ -51,15 +56,15 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
 
   void main() {
     gl_Position = u_projection * u_view * a_model * vec4(a_vertex_position.xyz, 1.0);
-    v_color = a_color;
 
+    v_color = a_color;
     v_normal = a_normal;
     v_tex_coord = a_tex_coord;
     v_selected_texture = a_selected_texture;
   }
   `;
 
-  readonly fragmentShader = `#version 300 es
+  readonly fragmentShader = `
   precision mediump float;
   precision mediump sampler2DArray;
 
@@ -82,9 +87,7 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
   `;
 
   readonly vertexLayout: VertexLayout = {
-    byteStride:
-      FLOAT_BYTE_SIZE * (VEC3_FLOAT_SIZE + VEC3_FLOAT_SIZE + VEC2_FLOAT_SIZE + VEC4_FLOAT_SIZE) +
-      INT_BYTE_SIZE,
+    byteStride: STATIC_ATTRIBUTES_BYTE_LENGTH,
     attributes: [
       {
         name: "a_vertex_position",
@@ -161,7 +164,13 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
     return ok(new StaticModelMesh(vertexAttributes, indices, loader.textures));
   }
 
-  getInstanceConstructor(): ElementConstructor<StaticModelInstance> {
-    return StaticModelInstance;
+  get defaultInstanceBuffer(): Uint8Array<ArrayBuffer> {
+    return StaticModelInstance.defaultBuffer;
+  }
+
+  createInstanceFromBuffers(
+    instanceBuffer: Uint8Array<ArrayBuffer>,
+  ): Result<StaticModelInstance, string> {
+    return ok(new StaticModelInstance(instanceBuffer.buffer, instanceBuffer.byteOffset));
   }
 }

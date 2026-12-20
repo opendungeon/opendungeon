@@ -1,9 +1,6 @@
 import { error, ok, type Result } from "@opendungeon/result";
 
-type Slot<T> = { element: T; slotIndex: number };
-export type ElementConstructor<T> = new (buffer: ArrayBuffer, byteOffset?: number) => T;
-
-export class DenseSlotMap<T> {
+export class DenseSlotMap {
   private buffer: ArrayBuffer;
   private elementByteSize: number;
   private reuseSlots: number[];
@@ -29,20 +26,27 @@ export class DenseSlotMap<T> {
     return this._count;
   }
 
-  create(constructor: ElementConstructor<T>): Result<Slot<T>, string> {
+  create(buffer: Uint8Array<ArrayBuffer>): Result<number, string> {
     if (this._count >= this.capacity) {
       return error("Map is at capacity.");
+    }
+
+    if (buffer.byteLength !== this.elementByteSize) {
+      return error(
+        `Invalid buffer size. Expected ${this.elementByteSize} and received ${buffer.byteLength}`,
+      );
     }
 
     const index = this._count;
     this._count++;
 
     const offset = index * this.elementByteSize;
-    const element = new constructor(this.buffer, offset);
+    const length = this.elementByteSize;
+    new Uint8Array(this.buffer, offset, length).set(buffer);
 
     const slotIndex =
       this.reuseSlots.length >= 1
-        ? this.reuseSlots.shift()!
+        ? this.reuseSlots.pop()!
         : (() => {
             const slot = this.slots.length;
             this.slots.push(null);
@@ -50,7 +54,7 @@ export class DenseSlotMap<T> {
           })();
 
     this.slots[slotIndex] = index;
-    return ok({ element, slotIndex });
+    return ok(slotIndex);
   }
 
   delete(slot: number): Result<void, string> {
@@ -85,14 +89,14 @@ export class DenseSlotMap<T> {
     return ok(undefined);
   }
 
-  get(constructor: ElementConstructor<T>, slotIndex: number): Result<T, string> {
+  get(slotIndex: number): Result<Uint8Array<ArrayBuffer>, string> {
     const index = this.slots[slotIndex];
     if (index === null || index === undefined) {
       return error("Invalid slot.");
     }
 
     const offset = index * this.elementByteSize;
-    const element = new constructor(this.buffer, offset);
-    return ok(element);
+    const length = this.elementByteSize;
+    return ok(new Uint8Array(this.buffer, offset, length));
   }
 }

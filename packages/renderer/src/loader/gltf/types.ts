@@ -145,7 +145,7 @@ export type GLTFMesh = {
 };
 
 export type GLTFNode = {
-  name: string;
+  name?: string;
   mesh?: number;
   children?: number[];
   camera?: number;
@@ -169,8 +169,8 @@ export type GLTFScene = {
 };
 
 export type GLTFSkin = {
-  inverseBindMatrices: number;
   joints: number[];
+  inverseBindMatrices?: number;
   skeleton?: number;
 };
 
@@ -196,7 +196,7 @@ export type GLTFObject = {
 export type Animation = {
   duration: number;
   channels: {
-    node: number;
+    joint: number; // TODO: this means only joint animations are supported
     interpolation: AnimationInterpolation;
     path: "rotation" | "scale" | "translation" | "weights";
     times: { min: number[]; max: number[]; buffer: Float32Array };

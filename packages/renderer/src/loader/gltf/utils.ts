@@ -90,13 +90,22 @@ export function getNodeTransform(node: GLTFNode): GLM.mat4 {
   return transform;
 }
 
-type AccessorData = { bytes: Uint8Array<ArrayBuffer>; stride: number; elementSize: number };
+export type AccessorData = {
+  bytes: Uint8Array<ArrayBuffer>;
+  stride: number;
+  elementSize: number;
+  elementCount: number;
+};
 
 export function getAccessorBuffer(
   buffers: ArrayBuffer[],
   bufferViews: GLTFBufferView[],
-  accessor: GLTFAccessor,
+  accessor: GLTFAccessor | undefined,
 ): Result<AccessorData, string> {
+  if (accessor === undefined) {
+    return error("Referenced accessor does not exist.");
+  }
+
   const bufferView = bufferViews[accessor.bufferView];
   if (bufferView === undefined) {
     return error("Accessor references a nonexistent buffer view.");
@@ -108,11 +117,12 @@ export function getAccessorBuffer(
   }
 
   const elementSize = sizeOfType(accessor.type) * sizeOfComponent(accessor.componentType);
+  const elementCount = accessor.count;
   const stride = bufferView.byteStride || elementSize;
   const start = (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
   const length = accessor.count === 0 ? 0 : (accessor.count - 1) * stride + elementSize;
   const bytes = new Uint8Array(buffer, start, length);
-  return ok({ bytes, stride, elementSize });
+  return ok({ bytes, stride, elementSize, elementCount });
 }
 
 export function sizeOfComponent(component: GLTFComponentType): number {
