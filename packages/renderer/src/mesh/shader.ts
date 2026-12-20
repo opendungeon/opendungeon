@@ -226,7 +226,7 @@ export class ShaderV2 {
 
       const width = SAMPLER_SIZE;
       const height = Math.ceil(
-        (MAX_DYNAMIC_INSTANCE_COUNT * mesh.rig.nodeCount * 4) / SAMPLER_SIZE,
+        (MAX_DYNAMIC_INSTANCE_COUNT * mesh.rig.paletteSize * 4) / SAMPLER_SIZE,
       );
       gl.texImage2D(
         gl.TEXTURE_2D,
@@ -284,7 +284,7 @@ export class ShaderV2 {
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.palette);
-    gl.uniform1i(this.uniforms["u_joints"]!, 1);
+    gl.uniform1i(this.uniforms["u_palettes"]!, 1);
 
     const joints = new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4);
     const totalTexels = joints.length / 4;

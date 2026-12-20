@@ -14,24 +14,17 @@ import type { Animation } from "../../loader/gltf/types";
 import { sizeOfType } from "../../loader/gltf/utils";
 import { clamp } from "../../model/utils";
 import type { TextureV3 } from "../../texture";
+import type { Rig } from "../rig";
 import type { InstanceLayout, VertexLayout } from "../shader";
-import { Skeleton } from "./skeleton";
 import { error, ok, type Result } from "@opendungeon/result";
 import * as GLM from "gl-matrix";
 
 export class DynamicModelInstance {
   private floats: Float32Array<ArrayBuffer>;
-  private skeleton: Skeleton;
   private _animations: Record<string, Animation>;
 
-  constructor(
-    buffer: ArrayBuffer,
-    byteOffset: number,
-    skeleton: Skeleton,
-    animations: Record<string, Animation>,
-  ) {
+  constructor(buffer: ArrayBuffer, byteOffset: number, animations: Record<string, Animation>) {
     this.floats = new Float32Array(buffer, byteOffset, MAT4_FLOAT_SIZE);
-    this.skeleton = skeleton;
     this._animations = animations;
   }
 
@@ -157,17 +150,17 @@ export class DynamicModelMesh implements Mesh<DynamicModelInstance> {
     ],
   };
 
-  readonly additionalUniforms = ["u_joints"];
+  readonly additionalUniforms = ["u_palettes"];
 
   private constructor(
     readonly vertexAttributes: ArrayBuffer,
     readonly indices: Uint32Array<ArrayBuffer>,
     readonly textures: TextureV3[],
-    readonly skeleton: Skeleton,
+    readonly rig: Rig,
     readonly animations: Record<string, Animation>,
   ) {
     this.vertexShader = `
-    #define joint_count ${skeleton.jointCount}
+    #define palette_count ${rig.paletteNodes.length}
     #define sampler_size ${SAMPLER_SIZE}
 
     precision highp sampler2D;
@@ -185,30 +178,30 @@ export class DynamicModelMesh implements Mesh<DynamicModelInstance> {
 
     uniform mat4 u_view;
     uniform mat4 u_projection;
-    uniform sampler2D u_joints;
+    uniform sampler2D u_palettes;
 
     out vec3 v_normal;
     out vec4 v_color;
     out vec2 v_tex_coord;
     flat out int v_selected_texture;
 
-    mat4 get_joint(int joint_index) {
-      int joint_offset = gl_InstanceID * joint_count + joint_index;
-      int texel_offset = joint_offset * 4;
-      mat4 joint;
+    mat4 get_palette(int palette_index) {
+      int palette_offset = gl_InstanceID * palette_count + palette_index;
+      int texel_offset = palette_offset * 4;
+      mat4 palette;
       for (int col = 0; col < 4; col++) {
         int texel_index = texel_offset + col;
         ivec2 texel_coord = ivec2(texel_index % sampler_size, texel_index / sampler_size);
-        joint[col] = texelFetch(u_joints, texel_coord, 0);
+        palette[col] = texelFetch(u_palettes, texel_coord, 0);
       }
-      return joint;
+      return palette;
     }
 
     void main() {
-      mat4 j0 = get_joint(int(a_joint.x));
-      mat4 j1 = get_joint(int(a_joint.y));
-      mat4 j2 = get_joint(int(a_joint.z));
-      mat4 j3 = get_joint(int(a_joint.w));
+      mat4 j0 = get_palette(int(a_joint.x));
+      mat4 j1 = get_palette(int(a_joint.y));
+      mat4 j2 = get_palette(int(a_joint.z));
+      mat4 j3 = get_palette(int(a_joint.w));
 
       mat4 skin_matrix = a_weight.x * j0
         + a_weight.y * j1
@@ -226,37 +219,20 @@ export class DynamicModelMesh implements Mesh<DynamicModelInstance> {
   }
 
   static async fromGLTF(uri: string): Promise<Result<DynamicModelMesh, string>> {
-    const loaderResult = await GLTFLoader.fromURI(uri);
-    if (!loaderResult.ok) {
-      return loaderResult;
-    }
-    const loader = loaderResult.value;
+    const loader = await GLTFLoader.fromURI(uri);
 
-    const vertexAttributesResult = loader.getDynamicAttributes();
-    if (!vertexAttributesResult.ok) {
-      return vertexAttributesResult;
-    }
-    const { vertexAttributes, indices } = vertexAttributesResult.value;
+    const { vertexAttributes, indices } = loader.getDynamicAttributes();
 
-    const skeleton = loader.getBaseSkeleton();
-    if (!skeleton.ok || !skeleton.value) {
-      return error("Dynamic mesh is missing a required skeleton.");
-    }
+    const rig = loader.getBaseRig();
 
+    /*
     const animations = loader.getAnimations();
     if (!animations.ok) {
       return animations;
     }
+    */
 
-    return ok(
-      new DynamicModelMesh(
-        vertexAttributes,
-        indices,
-        loader.textures,
-        skeleton.value,
-        animations.value,
-      ),
-    );
+    return ok(new DynamicModelMesh(vertexAttributes, indices, loader.textures, rig, undefined));
   }
 
   get defaultInstanceBuffer(): Uint8Array<ArrayBuffer> {
@@ -271,15 +247,9 @@ export class DynamicModelMesh implements Mesh<DynamicModelInstance> {
       return error("Dynamic models require a joints buffer.");
     }
 
-    const skeleton = new Skeleton(
-      jointsBuffer.buffer,
-      jointsBuffer.byteOffset,
-      jointsBuffer.byteLength,
-    );
     const instance = new DynamicModelInstance(
       instanceBuffer.buffer,
       instanceBuffer.byteOffset,
-      skeleton,
       this.animations,
     );
     return ok(instance);

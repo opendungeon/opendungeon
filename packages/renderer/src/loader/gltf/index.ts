@@ -2,17 +2,17 @@ import {
   FLOAT_BYTE_SIZE,
   INT_BYTE_SIZE,
   MAT4_FLOAT_SIZE,
+  TRS_SIZE,
   UNSIGNED_SHORT_BYTE_SIZE,
   VEC2_FLOAT_SIZE,
   VEC3_FLOAT_SIZE,
   VEC4_FLOAT_SIZE,
 } from "../../consts";
-import type { Rig } from "../../mesh/rig";
+import { Rig } from "../../mesh/rig";
 import type { TextureV3 } from "../../texture";
 import {
   GLTFComponentType,
   GLTFPrimitiveMode,
-  type Animation,
   type GLTFAccessor,
   type GLTFAnimation,
   type GLTFBufferView,
@@ -31,12 +31,11 @@ import {
 import {
   DEFAULT_MATERIAL,
   getAccessorBuffer,
-  getNodeTransform,
   loadTextures,
   uriToBuffer,
+  writeNodeTRS,
   type AccessorData,
 } from "./utils";
-import { error, ok, tryFetch, tryMap, type Result } from "@opendungeon/result";
 import * as GLM from "gl-matrix";
 
 export const STATIC_ATTRIBUTES_BYTE_LENGTH =
@@ -59,6 +58,11 @@ type PrimitiveAttributes = {
   weight: GLM.vec4;
 };
 
+type NodeTransform =
+  | { type: "baked"; transform: GLM.mat4 }
+  | { type: "rigid"; transform: GLM.mat4; slot: number }
+  | { type: "skinned"; transform: GLM.mat4; jointOffset: number };
+
 type DropFirst<T extends readonly unknown[]> = T extends readonly [any, ...infer Rest] ? Rest : [];
 
 export class GLTFLoader {
@@ -72,7 +76,10 @@ export class GLTFLoader {
     private materials: GLTFMaterial[],
     private meshes: GLTFMesh[],
     private nodes: GLTFNode[],
+    private nodeHierarchy: number[],
+    private nodeTRS: Float32Array<ArrayBuffer>,
     private nodeTransforms: Float32Array<ArrayBuffer>,
+    private rigidNodes: number[],
     private samplers: GLTFSampler[],
     private scene: GLTFScene,
     private sceneNodes: number[],
@@ -80,45 +87,35 @@ export class GLTFLoader {
     readonly textures: TextureV3[],
   ) {}
 
-  static async fromURI(uri: string): Promise<Result<GLTFLoader, string>> {
-    const fetchResult = await tryFetch(uri);
+  static async fromURI(uri: string): Promise<GLTFLoader> {
+    const fetchResult = await fetch(uri);
     if (!fetchResult.ok) {
-      return error(fetchResult.error.message);
+      throw new Error(await fetchResult.text());
     }
 
-    if (!fetchResult.value.ok) {
-      return error(await fetchResult.value.text());
-    }
+    const gltf: GLTFObject = await fetchResult.json();
 
-    const gltf: GLTFObject = await fetchResult.value.json();
+    const buffers = await Promise.all(gltf.buffers.map(({ uri }) => uriToBuffer(uri!)));
 
-    const buffersResult = await Promise.all(gltf.buffers.map(({ uri }) => uriToBuffer(uri!))).then(
-      (results) => tryMap(results, (result) => result),
-    );
-    if (!buffersResult.ok) {
-      return buffersResult;
-    }
-    const buffers = buffersResult.value;
-
-    const texturesResult = await loadTextures(
+    const textures = await loadTextures(
       gltf.textures ?? [],
       gltf.images ?? [],
       gltf.bufferViews,
       buffers,
     );
-    if (!texturesResult.ok) {
-      return texturesResult;
-    }
-    const textures = texturesResult.value;
 
     const scene = gltf.scenes[gltf.scene];
     if (scene === undefined) {
-      return error("Model is missing a default scene.");
+      throw new Error("Model is missing a default scene.");
     }
 
-    const sceneNodes = [];
+    const sceneNodes: number[] = [];
+
+    const nodeHierarchy = new Array<number>(gltf.nodes.length).fill(-1);
+    const nodeTRS = new Float32Array(gltf.nodes.length * TRS_SIZE);
     const nodeTransforms = new Float32Array(gltf.nodes.length * MAT4_FLOAT_SIZE);
     const activeSkins = new Set<number>();
+    const rigidNodes: number[] = [];
     for (const root of scene.nodes) {
       const stack = [{ nodeIndex: root, parentGlobal: GLM.mat4.create() }];
 
@@ -126,57 +123,64 @@ export class GLTFLoader {
         const { nodeIndex, parentGlobal } = stack.pop()!;
         const node = gltf.nodes[nodeIndex];
         if (node === undefined) {
-          return error("Model scene graph references a nonexistent node.");
+          throw new Error("Model scene graph references a nonexistent node.");
         }
         sceneNodes.push(nodeIndex);
 
-        const localTransform = getNodeTransform(node);
-        const globalTransform = GLM.mat4.create();
+        const trsOffset = nodeIndex * TRS_SIZE;
+        writeNodeTRS(node, nodeTRS, trsOffset);
+        const trs = nodeTRS.subarray(trsOffset, trsOffset + TRS_SIZE);
+        const translation: GLM.vec3 = trs.subarray(0, 3);
+        const rotation: GLM.vec4 = trs.subarray(3, 7);
+        const scale: GLM.vec3 = trs.subarray(7, 10);
+
+        const localTransform = GLM.mat4.create();
+        GLM.mat4.fromRotationTranslationScale(localTransform, rotation, translation, scale);
+
+        const transformOffset = nodeIndex * MAT4_FLOAT_SIZE;
+        const globalTransform: GLM.mat4 = nodeTransforms.subarray(
+          transformOffset,
+          transformOffset + MAT4_FLOAT_SIZE,
+        );
         GLM.mat4.mul(globalTransform, parentGlobal, localTransform);
 
         for (const child of node.children ?? []) {
+          nodeHierarchy[child] = nodeIndex;
           stack.push({ nodeIndex: child, parentGlobal: globalTransform });
         }
 
-        const offset = nodeIndex * MAT4_FLOAT_SIZE;
-        nodeTransforms.set(globalTransform, offset);
-
         if (node.mesh !== undefined && node.skin !== undefined) {
           activeSkins.add(node.skin);
+        } else if (node.mesh !== undefined) {
+          rigidNodes.push(nodeIndex);
         }
       }
     }
 
-    return ok(
-      new GLTFLoader(
-        gltf.accessors,
-        activeSkins,
-        gltf.animations ?? [],
-        buffers,
-        gltf.bufferViews,
-        gltf.images ?? [],
-        gltf.materials ?? [],
-        gltf.meshes,
-        gltf.nodes,
-        nodeTransforms,
-        gltf.samplers ?? [],
-        scene,
-        sceneNodes,
-        gltf.skins ?? [],
-        textures,
-      ),
+    return new GLTFLoader(
+      gltf.accessors,
+      activeSkins,
+      gltf.animations ?? [],
+      buffers,
+      gltf.bufferViews,
+      gltf.images ?? [],
+      gltf.materials ?? [],
+      gltf.meshes,
+      gltf.nodes,
+      nodeHierarchy,
+      nodeTRS,
+      nodeTransforms,
+      rigidNodes,
+      gltf.samplers ?? [],
+      scene,
+      sceneNodes,
+      gltf.skins ?? [],
+      textures,
     );
   }
 
-  getStaticAttributes(): Result<
-    { vertexAttributes: ArrayBuffer; indices: Uint32Array<ArrayBuffer> },
-    string
-  > {
-    const result = this.calculateAttributes();
-    if (!result.ok) {
-      return result;
-    }
-    const { attributes, indices } = result.value;
+  getStaticAttributes(): { vertexAttributes: ArrayBuffer; indices: Uint32Array<ArrayBuffer> } {
+    const { attributes, indices } = this.calculateAttributes(false);
 
     const vertexAttributes = new ArrayBuffer(STATIC_ATTRIBUTES_BYTE_LENGTH * attributes.length);
     for (let i = 0; i < attributes.length; i++) {
@@ -202,18 +206,11 @@ export class GLTFLoader {
       view.setInt32(0, selectedTexture, true);
     }
 
-    return ok({ indices: new Uint32Array(indices), vertexAttributes });
+    return { indices: new Uint32Array(indices), vertexAttributes };
   }
 
-  getDynamicAttributes(): Result<
-    { vertexAttributes: ArrayBuffer; indices: Uint32Array<ArrayBuffer> },
-    string
-  > {
-    const result = this.calculateAttributes();
-    if (!result.ok) {
-      return result;
-    }
-    const { attributes, indices } = result.value;
+  getDynamicAttributes(): { vertexAttributes: ArrayBuffer; indices: Uint32Array<ArrayBuffer> } {
+    const { attributes, indices } = this.calculateAttributes(true);
 
     const vertexAttributes = new ArrayBuffer(DYNAMIC_ATTRIBUTES_BYTE_LENGTH * attributes.length);
     for (let i = 0; i < attributes.length; i++) {
@@ -250,182 +247,64 @@ export class GLTFLoader {
       weights.set(weight);
     }
 
-    return ok({ indices: new Uint32Array(indices), vertexAttributes });
+    return { indices: new Uint32Array(indices), vertexAttributes };
   }
 
-  getBaseRig(): Result<Rig | null, string> {
+  getBaseRig(): Rig {
     if (this.activeSkins.size === 0) {
-      return ok(null);
+      throw new Error("Model has no active skins.");
     }
 
     if (this.activeSkins.size > 1) {
-      return error("Multiple skins per mesh are unsupported.");
+      throw new Error("Multiple skins per mesh are unsupported.");
     }
 
     const skin = this.skins[Array.from(this.activeSkins).at(0)!];
     if (skin === undefined) {
-      return error("Skin does not exist.");
+      throw new Error("Skin does not exist.");
     }
 
     let inverseBindMatrices = undefined;
     if (skin.inverseBindMatrices !== undefined) {
-      const result = getAccessorBuffer(
+      const buffer = getAccessorBuffer(
         this.buffers,
         this.bufferViews,
         this.accessors[skin.inverseBindMatrices],
       );
-      if (!result.ok) {
-        return result;
-      }
+
       inverseBindMatrices = new Float32Array(
-        result.value.bytes.buffer,
-        result.value.bytes.byteOffset,
-        MAT4_FLOAT_SIZE * result.value.elementCount,
+        buffer.bytes.buffer,
+        buffer.bytes.byteOffset,
+        MAT4_FLOAT_SIZE * buffer.elementCount,
       );
     }
 
-    const joints = new Float32Array(MAT4_FLOAT_SIZE * skin.joints.length);
-    const jointLookup = new Map<string, number>();
+    const { paletteNodes, jointCount } = this.getPaletteNodes();
 
-    for (let j = 0; j < skin.joints.length; j++) {
-      const nodeIndex = skin.joints[j]!;
-      const node = this.nodes[nodeIndex];
-      if (node === undefined) {
-        return error("Skin references a nonexistent node.");
-      }
+    const rig = new Rig(
+      this.nodeHierarchy,
+      this.sceneNodes,
+      this.nodeTRS,
+      paletteNodes,
+      jointCount,
+      inverseBindMatrices,
+    );
 
-      const globalJointTransform: GLM.mat4 = this.nodeTransforms.subarray(
-        MAT4_FLOAT_SIZE * nodeIndex,
-        MAT4_FLOAT_SIZE * (nodeIndex + 1),
-      );
-      const inverseBindMatrix = !inverseBindMatrices
-        ? GLM.mat4.create()
-        : inverseBindMatrices.subarray(MAT4_FLOAT_SIZE * j, MAT4_FLOAT_SIZE * (j + 1));
-      const jointMatrix = GLM.mat4.create();
-      GLM.mat4.mul(jointMatrix, globalJointTransform, inverseBindMatrix);
-
-      joints.set(jointMatrix, MAT4_FLOAT_SIZE * j);
-      if (node.name) {
-        jointLookup.set(node.name, j);
-      }
-    }
-
-    const skeleton: Skeleton = {
-      jointCount: skin.joints.length,
-      joints,
-      jointLookup,
-    };
-
-    return ok(skeleton);
+    return rig;
   }
 
-  getAnimations(): Result<Record<string, Animation>, string> {
-    if (this.activeSkins.size === 0) {
-      return ok({});
-    }
-
-    if (this.activeSkins.size > 1) {
-      return error("Multiple skins per mesh are unsupported.");
-    }
-
-    const skin = this.skins[Array.from(this.activeSkins).at(0)!];
-    if (skin === undefined) {
-      return error("Skin does not exist.");
-    }
-
-    const loadedAnimations: Record<string, Animation> = {};
-
-    for (let i = 0; i < this.animations.length; i++) {
-      const animation = this.animations[i]!;
-
-      const channels: Animation["channels"] = [];
-      let duration = -1;
-
-      for (const channel of animation.channels) {
-        const joint = skin.joints.find((node) => node === channel.target.node);
-        if (joint === undefined) {
-          console.warn("Non-joint anumation is unsupported");
-          continue;
-        }
-
-        const sampler = animation.samplers[channel.sampler];
-        const interpolation = sampler?.interpolation;
-        if (!interpolation || !["LINEAR", "STEP"].includes(interpolation)) {
-          return error(`"${sampler?.interpolation}" animation interpolation is unsupported.`);
-        }
-
-        const inputAccessor = this.accessors[sampler.input];
-        if (inputAccessor === undefined) {
-          return error("Animation references a nonexistent accesor.");
-        }
-        const inputResult = getAccessorBuffer(this.buffers, this.bufferViews, inputAccessor);
-        if (!inputResult.ok) {
-          return inputResult;
-        }
-        const inputBuffer = inputResult.value.bytes;
-
-        const input = {
-          min: inputAccessor.min ?? [],
-          max: inputAccessor.max ?? [],
-          buffer: new Float32Array(
-            inputBuffer.buffer,
-            inputBuffer.byteOffset,
-            inputBuffer.byteLength / Float32Array.BYTES_PER_ELEMENT,
-          ),
-        };
-
-        const channelDuration = inputAccessor.max[0]!;
-        if (channelDuration > duration) {
-          duration = channelDuration;
-        }
-
-        const outputAccessor = this.accessors[sampler.output];
-        if (!outputAccessor || outputAccessor.componentType !== GLTFComponentType.Float) {
-          return error("Invalid animation output accessor.");
-        }
-
-        const outputResult = getAccessorBuffer(this.buffers, this.bufferViews, outputAccessor);
-        if (!outputResult.ok) {
-          return outputResult;
-        }
-        const outputBuffer = outputResult.value.bytes;
-
-        const output = {
-          componentType: outputAccessor.componentType,
-          type: outputAccessor.type,
-          buffer: new Float32Array(
-            outputBuffer.buffer,
-            outputBuffer.byteOffset,
-            outputBuffer.byteLength / Float32Array.BYTES_PER_ELEMENT,
-          ),
-        };
-
-        channels.push({
-          path: channel.target.path,
-          times: input,
-          values: output,
-          interpolation,
-          joint,
-        });
-      }
-
-      loadedAnimations[animation.name ?? `animation${i}`] = { duration, channels };
-    }
-
-    return ok(loadedAnimations);
-  }
-
-  private calculateAttributes(): Result<
-    { attributes: PrimitiveAttributes[]; indices: number[] },
-    string
-  > {
+  private calculateAttributes(usePalettes: boolean): {
+    attributes: PrimitiveAttributes[];
+    indices: number[];
+  } {
+    const { paletteNodes, jointCount } = this.getPaletteNodes();
     let indices: number[] = [];
     let attributes: PrimitiveAttributes[] = [];
 
     for (const nodeIndex of this.sceneNodes) {
       const node = this.nodes[nodeIndex];
       if (node === undefined) {
-        return error("Scene references nonexistent node.");
+        throw new Error("Scene references nonexistent node.");
       }
 
       if (node.mesh === undefined) {
@@ -433,81 +312,100 @@ export class GLTFLoader {
       }
 
       const offset = nodeIndex * MAT4_FLOAT_SIZE;
-      const globalTransform = this.nodeTransforms.subarray(offset, offset + MAT4_FLOAT_SIZE);
+      const transform = this.nodeTransforms.subarray(offset, offset + MAT4_FLOAT_SIZE);
 
-      const hasSkin = node.skin !== undefined;
-      const result = this.calculateNodePrimitiveAttributes(
+      const primitiveAttributes = this.calculateNodePrimitiveAttributes(
         node,
-        hasSkin ? GLM.mat4.create() : globalTransform,
+        !usePalettes
+          ? { type: "baked", transform }
+          : node.skin !== undefined
+            ? { type: "skinned", jointOffset: node.skin, transform }
+            : { type: "rigid", slot: jointCount + this.rigidNodes.indexOf(nodeIndex), transform }, // TODO: don't do `indexOf`
       );
-      if (!result.ok) {
-        return result;
-      }
 
-      indices = indices.concat(result.value.indices.map((index) => index + attributes.length));
-      attributes = attributes.concat(result.value.attributes);
+      indices = indices.concat(
+        primitiveAttributes.indices.map((index) => index + attributes.length),
+      );
+      attributes = attributes.concat(primitiveAttributes.attributes);
     }
 
     if (indices.length % 3 !== 0) {
-      return error("Scene contains an incorrect number of indices.");
+      throw new Error("Scene contains an incorrect number of indices.");
     }
 
-    return ok({ attributes, indices });
+    return { attributes, indices };
+  }
+
+  private getPaletteNodes(): { paletteNodes: number[]; jointCount: number } {
+    const nodes = [];
+
+    for (const skinIndex of this.activeSkins.values()) {
+      const skin = this.skins[skinIndex];
+      if (skin === undefined) {
+        throw new Error("Active skin does not exist.");
+      }
+
+      nodes.push(...skin.joints);
+    }
+
+    const jointCount = nodes.length;
+    nodes.push(...this.rigidNodes);
+
+    return { jointCount, paletteNodes: nodes.concat() };
   }
 
   private calculateNodePrimitiveAttributes(
     node: GLTFNode,
-    globalTransform: GLM.mat4,
-  ): Result<{ attributes: PrimitiveAttributes[]; indices: number[] }, string> {
+    transform: NodeTransform,
+  ): { attributes: PrimitiveAttributes[]; indices: number[] } {
     const mesh = this.meshes[node.mesh!];
     if (mesh === undefined) {
-      return error("Model node references a nonexistent mesh.");
+      throw new Error("Model node references a nonexistent mesh.");
     }
 
     let indices: number[] = [];
     let attributes: PrimitiveAttributes[] = [];
     for (let i = 0; i < mesh.primitives.length; i++) {
       const primitive = mesh.primitives[i]!;
-      const result = this.calculatePrimitiveAttributes(primitive, globalTransform);
-      if (!result.ok) {
-        return result;
-      }
+      const primitiveAttributes = this.calculatePrimitiveAttributes(primitive, transform);
 
-      indices = indices.concat(result.value.indices.map((index) => index + attributes.length));
-      attributes = attributes.concat(result.value.attributes);
+      indices = indices.concat(
+        primitiveAttributes.indices.map((index) => index + attributes.length),
+      );
+      attributes = attributes.concat(primitiveAttributes.attributes);
     }
 
-    return ok({ attributes, indices });
+    return { attributes, indices };
   }
 
   private calculatePrimitiveAttributes(
     primitive: GLTFPrimitive,
-    globalTransform: GLM.mat4,
-  ): Result<{ attributes: PrimitiveAttributes[]; indices: number[] }, string> {
+    transform: NodeTransform,
+  ): { attributes: PrimitiveAttributes[]; indices: number[] } {
     const mode = primitive.mode ?? GLTFPrimitiveMode.Triangles;
     if (mode !== GLTFPrimitiveMode.Triangles) {
-      return error("Non-triangle primitives are unsupported.");
+      throw new Error("Non-triangle primitives are unsupported.");
     }
 
-    const buffersResult = tryMap(
+    const buffers = (
       [
         ["POSITION", "VEC3", GLTFComponentType.Float],
         ["NORMAL", "VEC3", GLTFComponentType.Float],
         ["TEXCOORD_0", "VEC2", GLTFComponentType.Float, { optional: true }],
         ["JOINTS_0", "VEC4", GLTFComponentType.UnsignedByte, { optional: true }],
         ["WEIGHTS_0", "VEC4", GLTFComponentType.Float, { optional: true }],
-      ] as DropFirst<Parameters<GLTFLoader["getPrimitiveTypedAttributeBuffer"]>>[],
-      (args) => this.getPrimitiveTypedAttributeBuffer(primitive, ...args),
-    );
-    if (!buffersResult.ok) {
-      return buffersResult;
-    }
+      ] as DropFirst<Parameters<GLTFLoader["getPrimitiveTypedAttributeBuffer"]>>[]
+    ).map((args) => this.getPrimitiveTypedAttributeBuffer(primitive, ...args));
 
-    const positionBuffer = buffersResult.value[0]!;
-    const normalBuffer = buffersResult.value[1]!;
-    const texCoordBuffer = buffersResult.value[2];
-    const jointBuffer = buffersResult.value[3];
-    const weightBuffer = buffersResult.value[4];
+    const positionBuffer = buffers[0]!;
+    const normalBuffer = buffers[1]!;
+    const texCoordBuffer = buffers[2];
+    const jointBuffer = buffers[3];
+    const weightBuffer = buffers[4];
+
+    if (transform.type === "skinned" && (!jointBuffer || !weightBuffer)) {
+      throw new Error("Skinned node is missing required attributes.");
+    }
 
     if (
       positionBuffer.elementCount !== normalBuffer.elementCount ||
@@ -516,13 +414,13 @@ export class GLTFLoader {
       positionBuffer.elementCount !== (jointBuffer?.elementCount ?? positionBuffer.elementCount) ||
       positionBuffer.elementCount !== (weightBuffer?.elementCount ?? positionBuffer.elementCount)
     ) {
-      return error("Primitive accessors are of different size.");
+      throw new Error("Primitive accessors are of different size.");
     }
 
     const material =
       primitive.material === undefined ? DEFAULT_MATERIAL : this.materials[primitive.material];
     if (material === undefined) {
-      return error("Primitive references a nonexistent material.");
+      throw new Error("Primitive references a nonexistent material.");
     }
 
     const selectedTexture = material.pbrMetallicRoughness?.baseColorTexture?.index ?? -1;
@@ -534,21 +432,16 @@ export class GLTFLoader {
     );
 
     if (selectedTexture !== -1 && !texCoordBuffer) {
-      return error("Primitive uses a textured material but has no texture coordinates.");
+      throw new Error("Primitive uses a textured material but has no texture coordinates.");
     }
 
-    const normalMatrix = GLM.mat3.normalFromMat4(GLM.mat3.create(), globalTransform);
+    const normalMatrix = GLM.mat3.normalFromMat4(GLM.mat3.create(), transform.transform);
     if (normalMatrix === null) {
-      return error("Global transform produced an invalid normal matrix.");
+      throw new Error("Global transform produced an invalid normal matrix.");
     }
 
     const attributes: PrimitiveAttributes[] = [];
-
-    const indicesResult = this.getPrimitiveIndices(primitive, globalTransform);
-    if (!indicesResult.ok) {
-      return indicesResult;
-    }
-    const indices = indicesResult.value;
+    const indices = this.getPrimitiveIndices(primitive, transform);
 
     for (let i = 0; i < positionBuffer.elementCount; i++) {
       const positionByteOffset = i * positionBuffer.stride;
@@ -557,11 +450,10 @@ export class GLTFLoader {
         positionBuffer.bytes.byteOffset + positionByteOffset,
         VEC3_FLOAT_SIZE,
       );
-      const vertexPosition = GLM.vec3.transformMat4(
-        GLM.vec3.create(),
-        localPosition,
-        globalTransform,
-      );
+      const vertexPosition =
+        transform.type !== "baked"
+          ? localPosition
+          : GLM.vec3.transformMat4(GLM.vec3.create(), localPosition, transform.transform);
 
       const normalByteOffset = i * normalBuffer.stride;
       const localNormal = new Float32Array(
@@ -569,7 +461,10 @@ export class GLTFLoader {
         normalBuffer.bytes.byteOffset + normalByteOffset,
         VEC3_FLOAT_SIZE,
       );
-      const normal = GLM.vec3.transformMat3(GLM.vec3.create(), localNormal, normalMatrix);
+      const normal =
+        transform.type === "rigid"
+          ? localNormal
+          : GLM.vec3.transformMat3(GLM.vec3.create(), localNormal, normalMatrix);
       GLM.vec3.normalize(normal, normal);
 
       const texCoordByteOffset = i * (texCoordBuffer?.stride ?? 0);
@@ -582,17 +477,20 @@ export class GLTFLoader {
           );
 
       const jointByteOffset = i * (jointBuffer?.stride ?? 0);
-      const joint = !jointBuffer
-        ? new Uint16Array([0, 0, 0, 0])
-        : new Uint16Array(
-            Array.from(
-              new Uint8Array(
-                jointBuffer.bytes.buffer,
-                jointBuffer.bytes.byteOffset + jointByteOffset,
-                VEC4_FLOAT_SIZE,
-              ),
-            ),
-          );
+      const joint =
+        transform.type === "skinned"
+          ? new Uint16Array(
+              Array.from(
+                new Uint8Array(
+                  jointBuffer!.bytes.buffer,
+                  jointBuffer!.bytes.byteOffset + jointByteOffset,
+                  VEC4_FLOAT_SIZE,
+                ),
+              ).map((value) => value + transform.jointOffset), // TODO: ensure this doesn't trip the 65k limit
+            )
+          : transform.type === "rigid"
+            ? new Uint16Array([transform.slot, 0, 0, 0])
+            : new Uint16Array([0, 0, 0, 0]);
 
       const weightByteOffset = i * (weightBuffer?.stride ?? 0);
       const weight = !weightBuffer
@@ -606,21 +504,18 @@ export class GLTFLoader {
       attributes.push({ vertexPosition, normal, texCoord, color, selectedTexture, joint, weight });
     }
 
-    return ok({ attributes, indices });
+    return { attributes, indices };
   }
 
-  private getPrimitiveIndices(
-    primitive: GLTFPrimitive,
-    globalTransform: GLM.mat4,
-  ): Result<number[], string> {
+  private getPrimitiveIndices(primitive: GLTFPrimitive, transform: NodeTransform): number[] {
     const attribute = primitive.attributes["POSITION"];
     if (attribute === undefined) {
-      return error('Primitive is missing required attribute "POSITION".');
+      throw new Error('Primitive is missing required attribute "POSITION".');
     }
 
     const accessor = this.accessors[attribute];
     if (accessor === undefined) {
-      return error("Primitive references nonexistent accessor.");
+      throw new Error("Primitive references nonexistent accessor.");
     }
 
     let indices = Array.from({ length: accessor.count }, (_, i) => i);
@@ -628,19 +523,14 @@ export class GLTFLoader {
     if (primitive.indices !== undefined) {
       const accessor = this.accessors[primitive.indices];
       if (accessor === undefined) {
-        return error("Primitive references a nonexistent accessor.");
+        throw new Error("Primitive references a nonexistent accessor.");
       }
 
       if (accessor.type !== "SCALAR") {
-        return error("Invalid indices accessor.");
+        throw new Error("Invalid indices accessor.");
       }
 
-      const bufferResult = getAccessorBuffer(this.buffers, this.bufferViews, accessor);
-      if (!bufferResult.ok) {
-        return bufferResult;
-      }
-      const buffer = bufferResult.value;
-
+      const buffer = getAccessorBuffer(this.buffers, this.bufferViews, accessor);
       switch (accessor.componentType) {
         case GLTFComponentType.UnsignedByte:
           indices = Array.from(buffer.bytes);
@@ -656,12 +546,12 @@ export class GLTFLoader {
           );
           break;
         default:
-          return error("Invalid indices accessor.");
+          throw new Error("Invalid indices accessor.");
       }
     }
 
     // swap indices on mirrored transform
-    if (GLM.mat4.determinant(globalTransform) < 0) {
+    if (transform.type === "baked" && GLM.mat4.determinant(transform.transform) < 0) {
       for (let i = 0; i + 2 < indices.length; i += 3) {
         const tmp = indices[i + 1]!;
         indices[i + 1] = indices[i + 2]!;
@@ -669,7 +559,9 @@ export class GLTFLoader {
       }
     }
 
-    return ok(indices);
+    // what the hell is the "rest-blobal determinent"??
+
+    return indices;
   }
 
   private getPrimitiveTypedAttributeBuffer(
@@ -678,23 +570,23 @@ export class GLTFLoader {
     type: GLTFType,
     componentType: GLTFComponentType,
     { optional }: { optional: boolean } = { optional: false },
-  ): Result<AccessorData | undefined, string> {
+  ): AccessorData | undefined {
     const accessorIndex = primitive.attributes[attribute];
     if (accessorIndex === undefined) {
       if (optional) {
-        return ok(undefined);
+        return;
       }
 
-      return error(`Primitive is missing required attribute "${attribute}".`);
+      throw new Error(`Primitive is missing required attribute "${attribute}".`);
     }
 
     const accessor = this.accessors[accessorIndex];
     if (accessor === undefined) {
-      return error("Primitive references a nonexistent accessor.");
+      throw new Error("Primitive references a nonexistent accessor.");
     }
 
     if (accessor.type !== type || accessor.componentType !== componentType) {
-      return error(`Invalid accessor on attribute "${attribute}".`);
+      throw new Error(`Invalid accessor on attribute "${attribute}".`);
     }
 
     return getAccessorBuffer(this.buffers, this.bufferViews, accessor);

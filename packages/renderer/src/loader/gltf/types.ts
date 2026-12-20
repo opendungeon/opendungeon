@@ -196,7 +196,7 @@ export type GLTFObject = {
 export type Animation = {
   duration: number;
   channels: {
-    joint: number; // TODO: this means only joint animations are supported
+    node: number;
     interpolation: AnimationInterpolation;
     path: "rotation" | "scale" | "translation" | "weights";
     times: { min: number[]; max: number[]; buffer: Float32Array };

@@ -4,7 +4,7 @@ import { MAX_INSTANCE_COUNT, MAX_DYNAMIC_INSTANCE_COUNT, MAX_MESH_COUNT } from "
 import { DenseSlotMap } from "./denseslotmap";
 import type { LightSource } from "./lightsource";
 import type { Mesh } from "./mesh";
-import { JOINT_BYTE_SIZE } from "./mesh/model/skeleton";
+import { PALETTE_BYTE_SIZE } from "./mesh/rig";
 import { ShaderV2 } from "./mesh/shader";
 import { error, ok, type Result } from "@opendungeon/result";
 
@@ -93,7 +93,7 @@ export class Scene {
     const meshId = this.meshGroups.length;
     const palettes = !mesh.rig
       ? undefined
-      : new DenseSlotMap(JOINT_BYTE_SIZE * mesh.rig.nodeCount, MAX_DYNAMIC_INSTANCE_COUNT);
+      : new DenseSlotMap(PALETTE_BYTE_SIZE * mesh.rig.paletteSize, MAX_DYNAMIC_INSTANCE_COUNT);
     this.meshGroups.push({
       instances: new DenseSlotMap(mesh.instanceByteLength, MAX_INSTANCE_COUNT),
       shader: shaderResult.value,
@@ -117,7 +117,7 @@ export class Scene {
     }
 
     if (group.palettes && group.mesh.rig) {
-      const palette = group.mesh.rig.nodeTransforms;
+      const palette = group.mesh.rig.restPalette;
       const buffer = new Uint8Array(palette.buffer, palette.byteOffset, palette.byteLength);
       const jointsResult = group.palettes.create(buffer);
       if (!jointsResult.ok) {

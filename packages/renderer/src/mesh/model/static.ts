@@ -149,18 +149,8 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
   ) {}
 
   static async fromGLTF(uri: string): Promise<Result<StaticModelMesh, string>> {
-    const loaderResult = await GLTFLoader.fromURI(uri);
-    if (!loaderResult.ok) {
-      return loaderResult;
-    }
-    const loader = loaderResult.value;
-
-    const vertexAttributesResult = loader.getStaticAttributes();
-    if (!vertexAttributesResult.ok) {
-      return vertexAttributesResult;
-    }
-    const { vertexAttributes, indices } = vertexAttributesResult.value;
-
+    const loader = await GLTFLoader.fromURI(uri);
+    const { vertexAttributes, indices } = loader.getStaticAttributes();
     return ok(new StaticModelMesh(vertexAttributes, indices, loader.textures));
   }
 
