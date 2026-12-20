@@ -1,3 +1,4 @@
+import { UNSIGNED_INT_BYTE_SIZE } from "../../consts";
 import { TextureV3 } from "../../texture";
 import {
   GLTFComponentType,
@@ -6,11 +7,16 @@ import {
   type GLTFImage,
   type GLTFMaterial,
   type GLTFNode,
+  type GLTFObject,
   type GLTFTexture,
   type GLTFType,
 } from "./types";
 import * as GLM from "gl-matrix";
 
+const MAGIC = 0x46546c67;
+const HEADER_SIZE = 3 * UNSIGNED_INT_BYTE_SIZE;
+const JSON_HEX = 0x4e4f534a;
+const BIN_HEX = 0x004e4942;
 export const DEFAULT_MATERIAL: GLTFMaterial = {
   name: "defaultMaterial",
   alphaMode: "OPAQUE",
@@ -158,4 +164,48 @@ export function sizeOfType(type: GLTFType): number {
     case "MAT4":
       return 16;
   }
+}
+
+export function getGLBChunks(buffer: ArrayBuffer): {
+  source: GLTFObject;
+  data: ArrayBuffer;
+} {
+  const view = new DataView(buffer);
+
+  const magic = view.getUint32(0, true);
+  if (magic !== MAGIC) {
+    throw new Error("GLB contains an invalid magic number.");
+  }
+
+  const chunk0Offset = HEADER_SIZE;
+  const chunk0Length = view.getUint32(chunk0Offset, true);
+  const chunk0Type = view.getUint32(chunk0Offset + UNSIGNED_INT_BYTE_SIZE, true);
+  if (chunk0Type !== JSON_HEX) {
+    throw new Error("Chunk is of an invalid type.");
+  }
+
+  const chunk0DataOffset = chunk0Offset + 2 * UNSIGNED_INT_BYTE_SIZE;
+  const chunk0Data = new Uint8Array(buffer).subarray(
+    chunk0DataOffset,
+    chunk0DataOffset + chunk0Length,
+  );
+
+  const decoder = new TextDecoder("utf-8");
+  const raw = decoder.decode(chunk0Data);
+  const source: GLTFObject = JSON.parse(raw);
+
+  const chunk1Offset = chunk0Offset + 2 * UNSIGNED_INT_BYTE_SIZE + chunk0Length;
+  const chunk1Length = view.getUint32(chunk1Offset, true);
+  const chunk1Type = view.getUint32(chunk1Offset + UNSIGNED_INT_BYTE_SIZE, true);
+  if (chunk1Type !== BIN_HEX) {
+    throw new Error("Chunk is of an invalid type.");
+  }
+
+  const chunk1DataOffset = chunk1Offset + 2 * UNSIGNED_INT_BYTE_SIZE;
+  const { buffer: data } = new Uint8Array(buffer).slice(
+    chunk1DataOffset,
+    chunk1DataOffset + chunk1Length,
+  );
+
+  return { source, data };
 }

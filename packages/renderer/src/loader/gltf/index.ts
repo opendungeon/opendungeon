@@ -32,6 +32,7 @@ import {
 import {
   DEFAULT_MATERIAL,
   getAccessorBuffer,
+  getGLBChunks,
   loadTextures,
   uriToBuffer,
   writeNodeTRS,
@@ -94,27 +95,36 @@ export class GLTFLoader {
       throw new Error(await fetchResult.text());
     }
 
-    const gltf: GLTFObject = await fetchResult.json();
-
-    const buffers = await Promise.all(gltf.buffers.map(({ uri }) => uriToBuffer(uri!)));
+    const gltf = uri.endsWith(".gltf")
+      ? (async () => {
+          const source: GLTFObject = await fetchResult.json();
+          const buffers = await Promise.all(source.buffers.map(({ uri }) => uriToBuffer(uri!)));
+          return { source, buffers };
+        })()
+      : (async () => {
+          const buffer = await fetchResult.arrayBuffer();
+          const { source, data } = getGLBChunks(buffer);
+          return { source, buffers: [data] };
+        })();
+    const { source, buffers } = await gltf;
 
     const textures = await loadTextures(
-      gltf.textures ?? [],
-      gltf.images ?? [],
-      gltf.bufferViews,
+      source.textures ?? [],
+      source.images ?? [],
+      source.bufferViews,
       buffers,
     );
 
-    const scene = gltf.scenes[gltf.scene];
+    const scene = source.scenes[source.scene];
     if (scene === undefined) {
       throw new Error("Model is missing a default scene.");
     }
 
     const sceneNodes: number[] = [];
 
-    const nodeHierarchy = new Array<number>(gltf.nodes.length).fill(-1);
-    const nodeTRS = new Float32Array(gltf.nodes.length * TRS_SIZE);
-    const nodeTransforms = new Float32Array(gltf.nodes.length * MAT4_FLOAT_SIZE);
+    const nodeHierarchy = new Array<number>(source.nodes.length).fill(-1);
+    const nodeTRS = new Float32Array(source.nodes.length * TRS_SIZE);
+    const nodeTransforms = new Float32Array(source.nodes.length * MAT4_FLOAT_SIZE);
     const activeSkins = new Set<number>();
     const rigidNodes: number[] = [];
     for (const root of scene.nodes) {
@@ -122,7 +132,7 @@ export class GLTFLoader {
 
       while (stack.length > 0) {
         const { nodeIndex, parentGlobal } = stack.pop()!;
-        const node = gltf.nodes[nodeIndex];
+        const node = source.nodes[nodeIndex];
         if (node === undefined) {
           throw new Error("Model scene graph references a nonexistent node.");
         }
@@ -159,23 +169,23 @@ export class GLTFLoader {
     }
 
     return new GLTFLoader(
-      gltf.accessors,
+      source.accessors,
       activeSkins,
-      gltf.animations ?? [],
+      source.animations ?? [],
       buffers,
-      gltf.bufferViews,
-      gltf.images ?? [],
-      gltf.materials ?? [],
-      gltf.meshes,
-      gltf.nodes,
+      source.bufferViews,
+      source.images ?? [],
+      source.materials ?? [],
+      source.meshes,
+      source.nodes,
       nodeHierarchy,
       nodeTRS,
       nodeTransforms,
       rigidNodes,
-      gltf.samplers ?? [],
+      source.samplers ?? [],
       scene,
       sceneNodes,
-      gltf.skins ?? [],
+      source.skins ?? [],
       textures,
     );
   }

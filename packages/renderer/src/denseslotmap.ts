@@ -1,8 +1,8 @@
 import { error, ok, type Result } from "@opendungeon/result";
 
 export class DenseSlotMap {
-  private buffer: ArrayBuffer;
-  private elementByteSize: number;
+  private readonly buffer: ArrayBuffer;
+  private readonly elementByteSize: number;
   private reuseSlots: number[];
   private slots: (number | null)[];
   private _count: number;
@@ -57,6 +57,17 @@ export class DenseSlotMap {
     return ok(slotIndex);
   }
 
+  get(slotIndex: number): Result<Uint8Array<ArrayBuffer>, string> {
+    const index = this.slots[slotIndex];
+    if (index === null || index === undefined) {
+      return error("Invalid slot.");
+    }
+
+    const offset = index * this.elementByteSize;
+    const length = this.elementByteSize;
+    return ok(new Uint8Array(this.buffer, offset, length));
+  }
+
   delete(slot: number): Result<void, string> {
     const index = this.slots[slot];
     if (index === null || index === undefined) {
@@ -89,14 +100,9 @@ export class DenseSlotMap {
     return ok(undefined);
   }
 
-  get(slotIndex: number): Result<Uint8Array<ArrayBuffer>, string> {
-    const index = this.slots[slotIndex];
-    if (index === null || index === undefined) {
-      return error("Invalid slot.");
-    }
-
-    const offset = index * this.elementByteSize;
-    const length = this.elementByteSize;
-    return ok(new Uint8Array(this.buffer, offset, length));
+  clear() {
+    this._count = 0;
+    this.slots = [];
+    this.reuseSlots = [];
   }
 }
