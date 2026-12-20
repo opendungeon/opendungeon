@@ -95,7 +95,10 @@ export class Scene {
       ? undefined
       : new DenseSlotMap(PALETTE_BYTE_SIZE * mesh.rig.paletteSize, MAX_DYNAMIC_INSTANCE_COUNT);
     this.meshGroups.push({
-      instances: new DenseSlotMap(mesh.instanceByteLength, MAX_INSTANCE_COUNT),
+      instances: new DenseSlotMap(
+        mesh.instanceByteLength,
+        mesh.rig ? MAX_DYNAMIC_INSTANCE_COUNT : MAX_INSTANCE_COUNT,
+      ),
       shader: shaderResult.value,
       palettes,
       mesh,
@@ -148,9 +151,15 @@ export class Scene {
     if (jointsBufferResult && !jointsBufferResult.ok) {
       return jointsBufferResult;
     }
-    const jointsBuffer = jointsBufferResult?.value;
+    const paletteBuffer = !jointsBufferResult?.value
+      ? undefined
+      : new Float32Array(
+          jointsBufferResult.value.buffer,
+          jointsBufferResult.value.byteOffset,
+          jointsBufferResult.value.byteLength / Float32Array.BYTES_PER_ELEMENT,
+        );
 
-    return group.mesh.createInstanceFromBuffers(instanceBuffer, jointsBuffer);
+    return group.mesh.createInstanceFromBuffers(instanceBuffer, paletteBuffer);
   }
 
   deleteMeshInstance(meshId: MeshId, instanceId: InstanceId): Result<void, string> {

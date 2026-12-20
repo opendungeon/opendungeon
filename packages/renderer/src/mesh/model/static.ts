@@ -9,7 +9,7 @@ import {
 import { GLTFLoader, STATIC_ATTRIBUTES_BYTE_LENGTH } from "../../loader/gltf";
 import { TextureV3 } from "../../texture";
 import { type InstanceLayout, type VertexLayout } from "../shader";
-import { ok, type Result } from "@opendungeon/result";
+import { error, ok, type Result } from "@opendungeon/result";
 import * as GLM from "gl-matrix";
 
 export class StaticModelInstance {
@@ -149,9 +149,16 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
   ) {}
 
   static async fromGLTF(uri: string): Promise<Result<StaticModelMesh, string>> {
-    const loader = await GLTFLoader.fromURI(uri);
-    const { vertexAttributes, indices } = loader.getStaticAttributes();
-    return ok(new StaticModelMesh(vertexAttributes, indices, loader.textures));
+    try {
+      const loader = await GLTFLoader.fromURI(uri);
+      const { vertexAttributes, indices } = loader.getStaticAttributes();
+      return ok(new StaticModelMesh(vertexAttributes, indices, loader.textures));
+    } catch (e) {
+      if (e instanceof Error) {
+        return error(e.message);
+      }
+      return error("Unknown error occurred");
+    }
   }
 
   get defaultInstanceBuffer(): Uint8Array<ArrayBuffer> {

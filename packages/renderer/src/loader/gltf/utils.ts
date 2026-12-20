@@ -93,6 +93,7 @@ export type AccessorData = {
   stride: number;
   elementSize: number;
   elementCount: number;
+  componentType: GLTFComponentType;
 };
 
 export function getAccessorBuffer(
@@ -120,7 +121,7 @@ export function getAccessorBuffer(
   const start = (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
   const length = accessor.count === 0 ? 0 : (accessor.count - 1) * stride + elementSize;
   const bytes = new Uint8Array(buffer, start, length);
-  return { bytes, stride, elementSize, elementCount };
+  return { componentType: accessor.componentType, bytes, stride, elementSize, elementCount };
 }
 
 export function sizeOfComponent(component: GLTFComponentType): number {

@@ -17,6 +17,6 @@ export interface Mesh<I = unknown> {
   rig?: Rig;
   createInstanceFromBuffers(
     instanceBuffer: Uint8Array<ArrayBuffer>,
-    paletteBuffer?: Uint8Array<ArrayBuffer>,
+    paletteBuffer?: Float32Array<ArrayBuffer>,
   ): Result<I, string>;
 }

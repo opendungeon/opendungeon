@@ -11,8 +11,6 @@ import {
 } from "../../consts";
 import { DYNAMIC_ATTRIBUTES_BYTE_LENGTH, GLTFLoader } from "../../loader/gltf";
 import type { Animation } from "../../loader/gltf/types";
-import { sizeOfType } from "../../loader/gltf/utils";
-import { clamp } from "../../model/utils";
 import type { TextureV3 } from "../../texture";
 import type { Rig } from "../rig";
 import type { InstanceLayout, VertexLayout } from "../shader";
@@ -21,11 +19,18 @@ import * as GLM from "gl-matrix";
 
 export class DynamicModelInstance {
   private floats: Float32Array<ArrayBuffer>;
-  private _animations: Record<string, Animation>;
+  private paletteBuffer: Float32Array<ArrayBuffer>;
+  private rig: Rig;
 
-  constructor(buffer: ArrayBuffer, byteOffset: number, animations: Record<string, Animation>) {
+  constructor(
+    buffer: ArrayBuffer,
+    byteOffset: number,
+    paletteBuffer: Float32Array<ArrayBuffer>,
+    rig: Rig,
+  ) {
     this.floats = new Float32Array(buffer, byteOffset, MAT4_FLOAT_SIZE);
-    this._animations = animations;
+    this.paletteBuffer = paletteBuffer;
+    this.rig = rig;
   }
 
   static get byteLength(): number {
@@ -39,11 +44,15 @@ export class DynamicModelInstance {
   }
 
   get animations(): Record<string, { duration: number }> {
-    return this._animations;
+    return this.rig.animations;
   }
 
   set transform(transform: GLM.mat4) {
     this.floats.set(transform);
+  }
+
+  pose(animation: string, t: number = 0) {
+    this.rig.pose(this.paletteBuffer, animation, t);
   }
 }
 
@@ -157,7 +166,6 @@ export class DynamicModelMesh implements Mesh<DynamicModelInstance> {
     readonly indices: Uint32Array<ArrayBuffer>,
     readonly textures: TextureV3[],
     readonly rig: Rig,
-    readonly animations: Record<string, Animation>,
   ) {
     this.vertexShader = `
     #define palette_count ${rig.paletteNodes.length}
@@ -219,20 +227,17 @@ export class DynamicModelMesh implements Mesh<DynamicModelInstance> {
   }
 
   static async fromGLTF(uri: string): Promise<Result<DynamicModelMesh, string>> {
-    const loader = await GLTFLoader.fromURI(uri);
-
-    const { vertexAttributes, indices } = loader.getDynamicAttributes();
-
-    const rig = loader.getBaseRig();
-
-    /*
-    const animations = loader.getAnimations();
-    if (!animations.ok) {
-      return animations;
+    try {
+      const loader = await GLTFLoader.fromURI(uri);
+      const { vertexAttributes, indices } = loader.getDynamicAttributes();
+      const rig = loader.getBaseRig();
+      return ok(new DynamicModelMesh(vertexAttributes, indices, loader.textures, rig));
+    } catch (e) {
+      if (e instanceof Error) {
+        return error(e.message);
+      }
+      return error("Unknown error occurred");
     }
-    */
-
-    return ok(new DynamicModelMesh(vertexAttributes, indices, loader.textures, rig, undefined));
   }
 
   get defaultInstanceBuffer(): Uint8Array<ArrayBuffer> {
@@ -241,16 +246,17 @@ export class DynamicModelMesh implements Mesh<DynamicModelInstance> {
 
   createInstanceFromBuffers(
     instanceBuffer: Uint8Array<ArrayBuffer>,
-    jointsBuffer?: Uint8Array<ArrayBuffer>,
+    paletteBuffer?: Float32Array<ArrayBuffer>,
   ): Result<DynamicModelInstance, string> {
-    if (!jointsBuffer) {
-      return error("Dynamic models require a joints buffer.");
+    if (!paletteBuffer) {
+      return error("Dynamic models require a palette buffer.");
     }
 
     const instance = new DynamicModelInstance(
       instanceBuffer.buffer,
       instanceBuffer.byteOffset,
-      this.animations,
+      paletteBuffer,
+      this.rig,
     );
     return ok(instance);
   }

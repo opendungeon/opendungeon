@@ -13,6 +13,7 @@ import type { TextureV3 } from "../../texture";
 import {
   GLTFComponentType,
   GLTFPrimitiveMode,
+  type Animation,
   type GLTFAccessor,
   type GLTFAnimation,
   type GLTFBufferView,
@@ -280,6 +281,7 @@ export class GLTFLoader {
     }
 
     const { paletteNodes, jointCount } = this.getPaletteNodes();
+    const animations = this.loadAnimations();
 
     const rig = new Rig(
       this.nodeHierarchy,
@@ -287,17 +289,86 @@ export class GLTFLoader {
       this.nodeTRS,
       paletteNodes,
       jointCount,
+      animations,
       inverseBindMatrices,
     );
 
     return rig;
   }
 
+  // TODO: group animation inputs and outputs into a single buffer to safe GC pressure
+  private loadAnimations() {
+    const loadedAnimations: Record<string, Animation> = {};
+    for (let i = 0; i < this.animations.length; i++) {
+      const animation = this.animations[i]!;
+      const channels: Animation["channels"] = [];
+      let duration = -1;
+
+      for (const channel of animation.channels) {
+        const sampler = animation.samplers[channel.sampler];
+        const interpolation = sampler?.interpolation;
+        if (!interpolation || !["LINEAR", "STEP"].includes(interpolation)) {
+          throw new Error(`Unsupported animation interplation type "${sampler?.interpolation}".`);
+        }
+
+        const inputAccessor = this.accessors[sampler!.input]!;
+        const inputBuffer = getAccessorBuffer(this.buffers, this.bufferViews, inputAccessor).bytes;
+        const input = {
+          min: inputAccessor.min ?? [],
+          max: inputAccessor.max ?? [],
+          buffer: new Float32Array(
+            inputBuffer.buffer,
+            inputBuffer.byteOffset,
+            inputBuffer.byteLength / Float32Array.BYTES_PER_ELEMENT,
+          ),
+        };
+
+        const channelDuration = inputAccessor.max[0]!;
+        if (channelDuration > duration) {
+          duration = channelDuration;
+        }
+
+        const outputAccessor = this.accessors[sampler!.output]!;
+        if (outputAccessor.componentType !== GLTFComponentType.Float) {
+          throw new Error(
+            `Unsupported animation component type "${outputAccessor.componentType}".`,
+          );
+        }
+        const outputBuffer = getAccessorBuffer(
+          this.buffers,
+          this.bufferViews,
+          outputAccessor,
+        ).bytes;
+        const output = {
+          componentType: outputAccessor.componentType,
+          type: outputAccessor.type,
+          buffer: new Float32Array(
+            outputBuffer.buffer,
+            outputBuffer.byteOffset,
+            outputBuffer.byteLength / Float32Array.BYTES_PER_ELEMENT,
+          ),
+        };
+
+        channels.push({
+          node: channel.target.node,
+          path: channel.target.path,
+          times: input,
+          values: output,
+          interpolation,
+        });
+      }
+
+      loadedAnimations[animation.name ?? `animation${i}`] = { duration, channels };
+    }
+
+    return loadedAnimations;
+  }
+
   private calculateAttributes(usePalettes: boolean): {
     attributes: PrimitiveAttributes[];
     indices: number[];
   } {
-    const { paletteNodes, jointCount } = this.getPaletteNodes();
+    const { jointCount } = this.getPaletteNodes();
     let indices: number[] = [];
     let attributes: PrimitiveAttributes[] = [];
 
@@ -392,7 +463,12 @@ export class GLTFLoader {
         ["POSITION", "VEC3", GLTFComponentType.Float],
         ["NORMAL", "VEC3", GLTFComponentType.Float],
         ["TEXCOORD_0", "VEC2", GLTFComponentType.Float, { optional: true }],
-        ["JOINTS_0", "VEC4", GLTFComponentType.UnsignedByte, { optional: true }],
+        [
+          "JOINTS_0",
+          "VEC4",
+          [GLTFComponentType.UnsignedByte, GLTFComponentType.UnsignedShort],
+          { optional: true },
+        ],
         ["WEIGHTS_0", "VEC4", GLTFComponentType.Float, { optional: true }],
       ] as DropFirst<Parameters<GLTFLoader["getPrimitiveTypedAttributeBuffer"]>>[]
     ).map((args) => this.getPrimitiveTypedAttributeBuffer(primitive, ...args));
@@ -462,8 +538,8 @@ export class GLTFLoader {
         VEC3_FLOAT_SIZE,
       );
       const normal =
-        transform.type === "rigid"
-          ? localNormal
+        transform.type !== "baked"
+          ? localNormal.slice()
           : GLM.vec3.transformMat3(GLM.vec3.create(), localNormal, normalMatrix);
       GLM.vec3.normalize(normal, normal);
 
@@ -477,20 +553,32 @@ export class GLTFLoader {
           );
 
       const jointByteOffset = i * (jointBuffer?.stride ?? 0);
-      const joint =
-        transform.type === "skinned"
-          ? new Uint16Array(
-              Array.from(
-                new Uint8Array(
-                  jointBuffer!.bytes.buffer,
-                  jointBuffer!.bytes.byteOffset + jointByteOffset,
-                  VEC4_FLOAT_SIZE,
-                ),
-              ).map((value) => value + transform.jointOffset), // TODO: ensure this doesn't trip the 65k limit
-            )
-          : transform.type === "rigid"
-            ? new Uint16Array([transform.slot, 0, 0, 0])
-            : new Uint16Array([0, 0, 0, 0]);
+      const joint = (() => {
+        switch (transform.type) {
+          case "baked":
+            return new Uint16Array([0, 0, 0, 0]);
+          case "rigid":
+            return new Uint16Array([transform.slot, 0, 0, 0]);
+          case "skinned":
+            const vec = Array.from(
+              jointBuffer!.componentType === GLTFComponentType.UnsignedByte
+                ? new Uint8Array(
+                    jointBuffer!.bytes.buffer,
+                    jointBuffer!.bytes.byteOffset + jointByteOffset,
+                    VEC4_FLOAT_SIZE,
+                  )
+                : new Uint16Array(
+                    jointBuffer!.bytes.buffer,
+                    jointBuffer!.bytes.byteOffset + jointByteOffset,
+                    VEC4_FLOAT_SIZE,
+                  ),
+            );
+            if (vec.some((c) => c > 65536)) {
+              throw new Error("Joint component exceeds the maximum short int value (65536)");
+            }
+            return new Uint16Array(vec);
+        }
+      })();
 
       const weightByteOffset = i * (weightBuffer?.stride ?? 0);
       const weight = !weightBuffer
@@ -550,7 +638,7 @@ export class GLTFLoader {
       }
     }
 
-    // swap indices on mirrored transform
+    // unwind indices on mirrored transform
     if (transform.type === "baked" && GLM.mat4.determinant(transform.transform) < 0) {
       for (let i = 0; i + 2 < indices.length; i += 3) {
         const tmp = indices[i + 1]!;
@@ -559,7 +647,7 @@ export class GLTFLoader {
       }
     }
 
-    // what the hell is the "rest-blobal determinent"??
+    // TODO: support rigid indices unwinding via "rest-global determinant" (the determinant of the resting node i believe)
 
     return indices;
   }
@@ -568,7 +656,7 @@ export class GLTFLoader {
     primitive: GLTFPrimitive,
     attribute: GLTFMeshAttribute,
     type: GLTFType,
-    componentType: GLTFComponentType,
+    componentType: GLTFComponentType | GLTFComponentType[],
     { optional }: { optional: boolean } = { optional: false },
   ): AccessorData | undefined {
     const accessorIndex = primitive.attributes[attribute];
@@ -585,7 +673,8 @@ export class GLTFLoader {
       throw new Error("Primitive references a nonexistent accessor.");
     }
 
-    if (accessor.type !== type || accessor.componentType !== componentType) {
+    const allowedComponentTypes = Array.isArray(componentType) ? componentType : [componentType];
+    if (accessor.type !== type || !allowedComponentTypes.includes(accessor.componentType)) {
       throw new Error(`Invalid accessor on attribute "${attribute}".`);
     }
 
