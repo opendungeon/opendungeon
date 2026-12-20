@@ -252,33 +252,24 @@ export class GLTFLoader {
   }
 
   getBaseRig(): Rig {
-    if (this.activeSkins.size === 0) {
-      throw new Error("Model has no active skins.");
-    }
+    const activeSkin = Array.from(this.activeSkins).at(0);
+    const skin = activeSkin === undefined ? undefined : this.skins[activeSkin];
+    const inverseBindMatrices =
+      skin?.inverseBindMatrices === undefined
+        ? undefined
+        : (() => {
+            const buffer = getAccessorBuffer(
+              this.buffers,
+              this.bufferViews,
+              this.accessors[skin.inverseBindMatrices],
+            );
 
-    if (this.activeSkins.size > 1) {
-      throw new Error("Multiple skins per mesh are unsupported.");
-    }
-
-    const skin = this.skins[Array.from(this.activeSkins).at(0)!];
-    if (skin === undefined) {
-      throw new Error("Skin does not exist.");
-    }
-
-    let inverseBindMatrices = undefined;
-    if (skin.inverseBindMatrices !== undefined) {
-      const buffer = getAccessorBuffer(
-        this.buffers,
-        this.bufferViews,
-        this.accessors[skin.inverseBindMatrices],
-      );
-
-      inverseBindMatrices = new Float32Array(
-        buffer.bytes.buffer,
-        buffer.bytes.byteOffset,
-        MAT4_FLOAT_SIZE * buffer.elementCount,
-      );
-    }
+            return new Float32Array(
+              buffer.bytes.buffer,
+              buffer.bytes.byteOffset,
+              MAT4_FLOAT_SIZE * buffer.elementCount,
+            );
+          })();
 
     const { paletteNodes, jointCount } = this.getPaletteNodes();
     const animations = this.loadAnimations();
@@ -368,7 +359,7 @@ export class GLTFLoader {
     attributes: PrimitiveAttributes[];
     indices: number[];
   } {
-    const { jointCount } = this.getPaletteNodes();
+    const { jointCount, skinBaseSlotLookup } = this.getPaletteNodes();
     let indices: number[] = [];
     let attributes: PrimitiveAttributes[] = [];
 
@@ -390,7 +381,7 @@ export class GLTFLoader {
         !usePalettes
           ? { type: "baked", transform }
           : node.skin !== undefined
-            ? { type: "skinned", jointOffset: node.skin, transform }
+            ? { type: "skinned", jointOffset: skinBaseSlotLookup.get(node.skin)!, transform }
             : { type: "rigid", slot: jointCount + this.rigidNodes.indexOf(nodeIndex), transform }, // TODO: don't do `indexOf`
       );
 
@@ -407,8 +398,13 @@ export class GLTFLoader {
     return { attributes, indices };
   }
 
-  private getPaletteNodes(): { paletteNodes: number[]; jointCount: number } {
+  private getPaletteNodes(): {
+    paletteNodes: number[];
+    jointCount: number;
+    skinBaseSlotLookup: Map<number, number>;
+  } {
     const nodes = [];
+    const skinBaseSlotLookup = new Map<number, number>();
 
     for (const skinIndex of this.activeSkins.values()) {
       const skin = this.skins[skinIndex];
@@ -416,13 +412,14 @@ export class GLTFLoader {
         throw new Error("Active skin does not exist.");
       }
 
+      skinBaseSlotLookup.set(skinIndex, nodes.length);
       nodes.push(...skin.joints);
     }
 
     const jointCount = nodes.length;
     nodes.push(...this.rigidNodes);
 
-    return { jointCount, paletteNodes: nodes.concat() };
+    return { paletteNodes: nodes.concat(), jointCount, skinBaseSlotLookup };
   }
 
   private calculateNodePrimitiveAttributes(

@@ -105,7 +105,6 @@
     const humanMesh = expect(scene.registerMesh(dynamic), "Failed to register human mesh.");
     const humanId = expect(scene.createMeshInstance(humanMesh), "Failed to create human instance.");
     const human = unwrap(scene.getMeshInstance<DynamicModelInstance>(humanMesh, humanId));
-    human.pose("Run", 0.2);
 
     scene.draw();
   }
