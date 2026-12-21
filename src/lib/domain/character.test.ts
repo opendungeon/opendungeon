@@ -1,10 +1,9 @@
 import { ExpressionType } from "#lib/diceroller.ts";
-import { TurnOrder } from "#lib/domain/turnorder.ts";
 import { createCharacter, STATS } from "#lib/testing/factories.ts";
 import { unwrap } from "@opendungeon/result";
 import { describe, expect, test } from "vitest";
 
-describe.concurrent("TurnOrder", () => {
+describe.concurrent("Character", () => {
   test("getStat retrieves current stat", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(STATS);
@@ -17,7 +16,7 @@ describe.concurrent("TurnOrder", () => {
     expect(stat).toBe(15);
   });
 
-  test("getStat applies triggered stat effects", () => {
+  test("getStat applies active stat effect", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(STATS);
     currentStats["abilityScores"]["dexterity"] = {
@@ -39,7 +38,7 @@ describe.concurrent("TurnOrder", () => {
     expect(stat).toBe(13);
   });
 
-  test("getStat does not apply untriggered stat effects", () => {
+  test("getStat does not apply inactive stat effects", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(STATS);
     currentStats["abilityScores"]["dexterity"] = {
@@ -61,18 +60,15 @@ describe.concurrent("TurnOrder", () => {
     expect(stat).toBe(15);
   });
 
-  test("getStat subtracts turn resources", () => {
-    const character = createCharacter(
-      "characterId",
-      { ...STATS, movement: 10 },
-      { ...STATS, movement: 10 },
-    );
-
-    const turnOrder = new TurnOrder();
-    turnOrder.addCharacters([character]);
-    turnOrder.activeTurn!.usedResources.movement = 5;
-
-    const stat = character.getStat("movement", turnOrder.activeTurn!);
-    expect(stat).toBe(5);
+  test("getStat does not find nonexistant or incomplete stats", () => {
+    const baseStats = structuredClone(STATS);
+    const currentStats = structuredClone(STATS);
+    const character = createCharacter("characterId", baseStats, currentStats);
+    let result = character.getStat(["abilityScores", "luck"]);
+    expect(result.ok).toBe(false);
+    result = character.getStat(["spellSlots", 10]);
+    expect(result.ok).toBe(false);
+    result = character.getStat(["damageTakenMultipliers", "soul"]);
+    expect(result.ok).toBe(false);
   });
 });

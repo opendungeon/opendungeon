@@ -29,11 +29,12 @@ describe.concurrent("TurnOrder", () => {
     const turnOrder = new TurnOrder();
     turnOrder.addCharacters(characters);
 
-    turnOrder.advance(); // 0 -> 1
-    turnOrder.advance(); // 1 -> 2
-    turnOrder.advance(); // 2 -> 0
+    turnOrder.advance(); // 1, 0 -> 1, 1
+    turnOrder.advance(); // 1, 1 -> 1, 2
+    turnOrder.advance(); // 1, 2 -> 2, 0
 
     expect(turnOrder.activeTurn).not.toBeNull();
+    expect(turnOrder.round).toBe(2)
     expect(turnOrder.activeTurn!.characterId).toBe("character1");
   });
 

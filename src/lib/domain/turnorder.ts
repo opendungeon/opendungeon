@@ -1,24 +1,31 @@
 import type { Character } from "#lib/domain/character.ts";
+import { unwrap } from "@opendungeon/result";
+
+type TurnResources = {
+  movement: number;
+  actions: number;
+  bonusActions: number;
+  reactions: number;
+  legendaryActions: number;
+  attacks: number;
+  leveledSpellCasts: number;
+};
 
 export type Turn = {
   characterId: string;
   initiative: number;
-  usedResources: {
-    movement: number;
-    actions: number;
-    bonusActions: number;
-    reactions: number;
-    legendaryActions: number;
-  };
+  usedResources: TurnResources;
 };
 
 export class TurnOrder {
   private activeTurnIndex: number;
+  private _round: number;
   private _turns: Turn[];
 
   constructor() {
     this.activeTurnIndex = 0;
     this._turns = [];
+    this._round = 1;
   }
 
   get turns(): Turn[] {
@@ -29,11 +36,16 @@ export class TurnOrder {
     return this._turns.at(this.activeTurnIndex) ?? null;
   }
 
+  get round(): number {
+    return this._round;
+  }
+
   advance() {
     this.activeTurnIndex++;
 
     if (this.activeTurnIndex >= this._turns.length) {
       this.activeTurnIndex = 0;
+      this._round++;
     }
   }
 
@@ -41,7 +53,7 @@ export class TurnOrder {
     const activeTurnCharacterId = this._turns.at(this.activeTurnIndex)?.characterId ?? null;
 
     const newTurns = characters.map((character) => {
-      const modifier = character.getStat("initiativeModifier");
+      const modifier = unwrap(character.getStat(["initiativeModifier"]));
       const initiative = Math.ceil(Math.random() * 20) + modifier;
 
       return {
@@ -52,7 +64,9 @@ export class TurnOrder {
           bonusActions: 0,
           reactions: 0,
           legendaryActions: 0,
-        },
+          attacks: 0,
+          leveledSpellCasts: 0,
+        } as TurnResources,
         initiative,
       };
     });

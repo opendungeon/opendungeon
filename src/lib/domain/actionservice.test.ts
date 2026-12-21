@@ -1,47 +1,15 @@
 import { ActionService } from "#lib/domain/actionservice.ts";
 import { Campaign } from "#lib/domain/campaign.ts";
-import { Character } from "#lib/domain/character.ts";
+import { type Action, type Target } from "#lib/domain/character.ts";
 import { Level } from "#lib/domain/level.ts";
-import { STATS } from "#lib/testing/factories.ts";
+import { createCharacter, STATS } from "#lib/testing/factories.ts";
 import { describe, expect, test } from "vitest";
 
-const CHARACTER: Character = new Character(
-  "characterId",
-  "name",
-  "playerId",
-  5,
-  "d8",
-  "levelId",
-  { x: 0, y: 0 },
-  STATS,
-  STATS,
-  [],
-);
-
 describe.concurrent("ActionService", () => {
-  test("move cannot act", () => {
-    const campaign = new Campaign("id", "name", "gameMasterId", []);
-    campaign.turnOrder.addCharacters([CHARACTER]);
-    campaign.turnOrder.turns[0].usedResources.movement = 12;
-
+  test("performAction cannot move due to insufficient resources", () => {
     const baseStats = structuredClone(STATS);
-    baseStats.movement = 12;
-
-    const currentStats = structuredClone(baseStats);
-
-    const character = new Character(
-      "characterId",
-      "name",
-      "playerId",
-      5,
-      "d8",
-      "currentLevelId",
-      { x: 0, y: 0 },
-      baseStats,
-      currentStats,
-      [],
-    );
-
+    const currentStats = structuredClone(STATS);
+    const character = createCharacter("characterId", baseStats, currentStats);
     const level = new Level(
       "id",
       "name",
@@ -53,33 +21,29 @@ describe.concurrent("ActionService", () => {
         [{ traversable: "yes", obstacles: [], pattern: -1 }],
       ],
     );
+    const campaign = new Campaign("id", "name", "gameMasterId", ["id"]);
+    campaign.turnOrder.addCharacters([character]);
+    campaign.turnOrder.turns[0].usedResources.movement = 30;
 
-    const result = ActionService.move(campaign, character, level, 0, 1);
+    const action: Action = {
+      type: "move",
+    };
+
+    const target: Target = {
+      type: "space",
+      origin: { x: 1, y: 1 },
+    };
+
+    const result = ActionService.performAction(campaign, level, character, action, target);
     expect(result.ok).toBe(false);
   });
 
-  test("move can act but no valid path", () => {
+  test("performAction can move but no valid path", () => {
     const baseStats = structuredClone(STATS);
-    baseStats.movement = 12;
-    const currentStats = structuredClone(baseStats);
-    const character = new Character(
-      "characterId",
-      "name",
-      "playerId",
-      5,
-      "d8",
-      "levelId",
-      { x: 0, y: 0 },
-      baseStats,
-      currentStats,
-      [],
-    );
-
-    const campaign = new Campaign("id", "name", "gameMasterId", []);
-    campaign.turnOrder.addCharacters([character]);
-
+    const currentStats = structuredClone(STATS);
+    const character = createCharacter("characterId", baseStats, currentStats);
     const level = new Level(
-      "levelId",
+      "id",
       "name",
       [],
       [],
@@ -89,31 +53,27 @@ describe.concurrent("ActionService", () => {
         [{ traversable: "no", obstacles: [], pattern: -1 }],
       ],
     );
+    const campaign = new Campaign("id", "name", "gameMasterId", ["id"]);
+    campaign.turnOrder.addCharacters([character]);
+    campaign.turnOrder.turns[0].usedResources.movement = 30;
 
-    const result = ActionService.move(campaign, character, level, 0, 1);
+    const action: Action = {
+      type: "move",
+    };
+
+    const target: Target = {
+      type: "space",
+      origin: { x: 1, y: 1 },
+    };
+
+    const result = ActionService.performAction(campaign, level, character, action, target);
     expect(result.ok).toBe(false);
   });
 
-  test("move can act and valid path and moves and consumes movement", () => {
+  test("performAction can move and valid path and moves and consumes movement", () => {
     const baseStats = structuredClone(STATS);
-    baseStats.movement = 12;
-    const currentStats = structuredClone(baseStats);
-    const character = new Character(
-      "characterId",
-      "name",
-      "playerId",
-      5,
-      "d8",
-      "currentLevelId",
-      { x: 0, y: 0 },
-      baseStats,
-      currentStats,
-      [],
-    );
-
-    const campaign = new Campaign("id", "name", "gameMasterId", []);
-    campaign.turnOrder.addCharacters([character]);
-
+    const currentStats = structuredClone(STATS);
+    const character = createCharacter("characterId", baseStats, currentStats);
     const level = new Level(
       "id",
       "name",
@@ -125,10 +85,23 @@ describe.concurrent("ActionService", () => {
         [{ traversable: "yes", obstacles: [], pattern: -1 }],
       ],
     );
+    const campaign = new Campaign("id", "name", "gameMasterId", ["id"]);
+    campaign.turnOrder.addCharacters([character]);
 
-    const result = ActionService.move(campaign, character, level, 0, 1);
+    const action: Action = {
+      type: "move",
+    };
+
+    const target: Target = {
+      type: "space",
+      origin: { x: 0, y: 1 },
+    };
+
+    const path = level.shortestPath(character.coord, target.origin);
+
+    const result = ActionService.performAction(campaign, level, character, action, target);
     expect(result.ok).toBe(true);
 
-    expect(campaign.turnOrder.turns[0].usedResources.movement).toBe(1);
+    expect(campaign.turnOrder.turns[0].usedResources.movement).toBe(path.distance);
   });
 });

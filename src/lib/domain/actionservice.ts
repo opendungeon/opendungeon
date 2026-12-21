@@ -1,40 +1,51 @@
 import { ActionStrategy } from "#lib/domain/actionstrategy.ts";
 import type { Campaign } from "#lib/domain/campaign.ts";
-import { Character, type Action } from "#lib/domain/character.ts";
-import type { Level } from "#lib/domain/level.ts";
+import { Character, type Action, type Target } from "#lib/domain/character.ts";
+import { Level } from "#lib/domain/level.ts";
 import { error, ok, type Result } from "@opendungeon/result";
 
 export class ActionService {
-  static move(
+  static performAction(
     campaign: Campaign,
-    character: Character,
     level: Level,
-    x: number,
-    y: number,
+    character: Character,
+    action: Action,
+    target: Target,
   ): Result<void, string> {
-    const from = character.coord;
-    const to = { x, y };
-    const { distance, path } = level.shortestPath(from, to);
-    if (path.length < 1) {
-      return error("No valid path.");
-    }
-
-    const destination = path.at(-1)!;
-    const action: Action = {
-      type: "move",
-      cost: {
-        stat: "movement",
-        quantity: distance,
-      },
-    };
-    const { allowed, turn } = ActionStrategy.validateAction(campaign, character, action);
+    const { allowed, turn } = ActionStrategy.validateAction(
+      campaign,
+      level,
+      character,
+      action,
+      target,
+    );
     if (!allowed) {
-      return error("Cannot move.");
+      return error("Cannot perform action.");
     }
 
-    character.coord = destination;
-    if (turn) {
-      turn.usedResources.movement += distance;
+    switch (action.type) {
+      case "move": {
+        if (target.type !== "space") {
+          return error("Invalid target.");
+        }
+
+        const from = character.coord;
+        const to = target.origin;
+        const { distance, path } = level.shortestPath(from, to);
+        if (path.length < 1) {
+          return error("No valid path.");
+        }
+
+        const destination = path.at(-1)!;
+        character.coord = destination;
+
+        if (turn) {
+          turn.usedResources.movement += distance;
+        }
+      }
+      default: {
+        break;
+      }
     }
 
     return ok(undefined);

@@ -2,7 +2,6 @@ import {
   Character,
   type Effect,
   type Feature,
-  type Skill,
   type Spell,
   type Stats,
 } from "#lib/domain/character.ts";
@@ -13,9 +12,10 @@ export const STATS: Stats = {
   maxHitPoints: 30,
   currentHitPoints: 30,
   temporaryHitPoints: 0,
-  initiativeModifier: 10,
+  initiativeModifier: 0,
   armorClass: 10,
   movementSpeed: 30,
+  maxAttacks: 1,
   abilityScores: {
     strength: {
       value: 10,
@@ -42,12 +42,7 @@ export const STATS: Stats = {
       modifier: 0,
     },
   },
-  spellSlots: {
-    1: {
-      slotMaximum: 1,
-      currentSlots: 1,
-    },
-  },
+  spellSlots: {},
   damageTakenMultipliers: {},
 };
 
@@ -58,7 +53,6 @@ export function createCharacter(
   effects: Effect[] = [],
 ): Character {
   const inventory = { items: [], gold: 0, silver: 0, copper: 0 };
-  const skills: Skill[] = [];
   const spells: Spell[] = [];
   const features: Feature[] = [];
 
@@ -73,7 +67,6 @@ export function createCharacter(
     baseStats,
     currentStats,
     inventory,
-    skills,
     spells,
     features,
     effects,

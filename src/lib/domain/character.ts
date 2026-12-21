@@ -2,11 +2,6 @@ import { DiceRoller, type Expression } from "#lib/diceroller.ts";
 import type { Coord } from "#lib/point.ts";
 import { error, ok, unwrap, type Result } from "@opendungeon/result";
 
-export type Skill = {
-  expertise: boolean;
-  modifier: number;
-};
-
 type Ability = "strength" | "dexterity" | "constitution" | "wisdom" | "intelligence" | "charisma";
 
 type AbilityScore = {
@@ -28,14 +23,15 @@ export type Stats = {
   initiativeModifier: number;
   armorClass: number;
   movementSpeed: number;
+  maxAttacks: number;
   abilityScores: Record<Ability, AbilityScore>;
   spellSlots: Record<number, SpellSlot>;
   damageTakenMultipliers: Record<string, number>;
 };
 
-type InventoryItem = {
+export type InventoryItem = {
+  id: string;
   name: string;
-  types: string[];
   actions: CharacterAction[];
   passives: Effect[];
 };
@@ -48,6 +44,7 @@ export type Inventory = {
 };
 
 export type Spell = {
+  id: string;
   name: string;
   level: number;
   school: string;
@@ -55,6 +52,7 @@ export type Spell = {
 };
 
 export type Feature = {
+  id: string;
   name: string;
   actions: CharacterAction[];
   effects: Effect[];
@@ -78,7 +76,7 @@ type DamageType =
 type Damage = {
   type: DamageType;
   quantity: Expression;
-  ignoresResistance: boolean;
+  ignoresResistance?: boolean;
 };
 
 type ActionCost = "action" | "bonusAction";
@@ -114,7 +112,7 @@ type ActionDestination = {
 
 type CharacterAction = {
   name: string;
-  cost: ActionCost;
+  cost?: ActionCost;
   destination: ActionDestination;
   effects: Effect[];
 } & (
@@ -132,26 +130,28 @@ type CharacterAction = {
     }
 );
 
-type Target =
-  | {
-      type: "creature";
-      targetIds: string[];
-    }
-  | {
-      type: "space";
-      origin: Coord;
-      shape?: Shape;
-    };
+export type CreatureTarget = {
+  type: "creature";
+  targetIds: string[];
+};
 
-type ActionType = "attack" | "dash" | "magic";
+export type SpaceTarget = {
+  type: "space";
+  origin: Coord;
+  shape?: Shape;
+};
 
-type Action = {
-  cost: ActionCost;
-  destination: ActionDestination;
-  effects: Effect[];
+export type Target = CreatureTarget | SpaceTarget;
+
+type ActionType = "attack" | "dash" | "magic" | "move";
+
+export type Action = {
+  cost?: ActionCost;
+  effects?: Effect[];
 } & (
   | {
       type: "attack";
+      destination: ActionDestination;
       attackModifier: number;
       damages: Damage[];
     }
@@ -160,7 +160,11 @@ type Action = {
     }
   | {
       type: "magic";
+      destination: ActionDestination;
       spellLevel?: number;
+    }
+  | {
+      type: "move";
     }
 );
 
@@ -269,7 +273,6 @@ export class Character {
   private _baseStats: Stats;
   private _currentStats: Stats;
   private _inventory: Inventory;
-  private _skills: Skill[];
   private _spells: Spell[];
   private _features: Feature[];
   private _effects: Effect[];
@@ -285,7 +288,6 @@ export class Character {
     baseStats: Stats,
     currentStats: Stats,
     inventory: Inventory,
-    skills: Skill[],
     spells: Spell[],
     features: Feature[],
     effects: Effect[],
@@ -300,7 +302,6 @@ export class Character {
     this._baseStats = baseStats;
     this._currentStats = currentStats;
     this._inventory = inventory;
-    this._skills = skills;
     this._spells = spells;
     this._features = features;
     this._effects = effects;
@@ -330,10 +331,6 @@ export class Character {
     return this._inventory;
   }
 
-  get skills(): Skill[] {
-    return this._skills;
-  }
-
   get spells(): Spell[] {
     return this._spells;
   }
@@ -346,7 +343,7 @@ export class Character {
     return this._effects;
   }
 
-  private unwrapStat(stat: string[], base: boolean): Result<number, string> {
+  private unwrapStat(stat: (string | number)[], base: boolean): Result<number, string> {
     let current: number | any;
     try {
       current = base
@@ -356,26 +353,31 @@ export class Character {
       return error("Stat not found.");
     }
 
-    if (typeof current === "number") {
+    if (stat.length === 1 && typeof current === "number") {
       return ok(current);
     }
 
     for (let i = 1; i < stat.length; i++) {
       const inner = current[stat[i]];
-      if (typeof current !== "number") {
+      if (i + 1 < stat.length) {
         current = inner;
         continue;
+      } else if (typeof inner === "number") {
+        return ok(inner);
       }
 
-      return ok(inner);
+      return error("Invalid stat.");
     }
 
     return error("Stat not found.");
   }
 
-  getStat(stat: string[]): Result<number, string> {
+  getStat(stat: (string | number)[]): Result<number, string> {
     const applicableEffects = this._effects.filter(
-      (effect) => effect.isActive && effect.type === "stat" && effect.stat === stat,
+      (effect) =>
+        effect.isActive &&
+        effect.type === "stat" &&
+        effect.stat.every((val, index) => val === stat[index]),
     );
 
     let result = this.unwrapStat(stat, false);
@@ -398,6 +400,45 @@ export class Character {
     }, result.value);
 
     return ok(Math.max(0, currentStat));
+  }
+
+  getItem(id: string): Result<InventoryItem, string> {
+    const item = this._inventory.items.find((i) => i.id === id);
+    if (!item) {
+      return error("Item not found.");
+    }
+
+    return ok(item);
+  }
+
+  addItem(item: InventoryItem) {
+    this._inventory.items.push(item);
+  }
+
+  getSpell(id: string): Result<Spell, string> {
+    const spell = this._spells.find((s) => s.id === id);
+    if (!spell) {
+      return error("Spell not found.");
+    }
+
+    return ok(spell);
+  }
+
+  addSpell(spell: Spell) {
+    this._spells.push(spell);
+  }
+
+  getFeature(id: string): Result<Feature, string> {
+    const feature = this._features.find((f) => f.id === id);
+    if (!feature) {
+      return error("Feature not found.");
+    }
+
+    return ok(feature);
+  }
+
+  addFeature(feature: Feature) {
+    this._features.push(feature);
   }
 }
 
