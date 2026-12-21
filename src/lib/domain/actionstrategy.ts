@@ -1,6 +1,7 @@
 import type { Campaign } from "#lib/domain/campaign.ts";
-import { Character, type Action, type Target } from "#lib/domain/character.ts";
+import { Character } from "#lib/domain/character.ts";
 import type { Turn } from "#lib/domain/turnorder.ts";
+import type { Action, Target } from "./action";
 import type { Level } from "./level";
 import { unwrap } from "@opendungeon/result";
 

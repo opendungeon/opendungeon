@@ -1,10 +1,5 @@
-import {
-  Character,
-  type Effect,
-  type Feature,
-  type Spell,
-  type Stats,
-} from "#lib/domain/character.ts";
+import { Character, type Feature, type Spell, type Stats } from "#lib/domain/character.ts";
+import type { Effect } from "#lib/domain/effect.ts";
 import { Level, type Cell } from "#lib/domain/level.ts";
 
 export const STATS: Stats = {

@@ -1,7 +1,8 @@
 import { ActionStrategy } from "#lib/domain/actionstrategy.ts";
 import type { Campaign } from "#lib/domain/campaign.ts";
-import { Character, type Action, type Target } from "#lib/domain/character.ts";
+import { Character } from "#lib/domain/character.ts";
 import { Level } from "#lib/domain/level.ts";
+import type { Action, Target } from "./action";
 import { error, ok, type Result } from "@opendungeon/result";
 
 export class ActionService {

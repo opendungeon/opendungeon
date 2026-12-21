@@ -34,7 +34,7 @@ describe.concurrent("TurnOrder", () => {
     turnOrder.advance(); // 1, 2 -> 2, 0
 
     expect(turnOrder.activeTurn).not.toBeNull();
-    expect(turnOrder.round).toBe(2)
+    expect(turnOrder.round).toBe(2);
     expect(turnOrder.activeTurn!.characterId).toBe("character1");
   });
 

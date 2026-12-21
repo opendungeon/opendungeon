@@ -1,7 +1,7 @@
 import { ActionService } from "#lib/domain/actionservice.ts";
 import { Campaign } from "#lib/domain/campaign.ts";
-import { type Action, type Target } from "#lib/domain/character.ts";
 import { CELLS, createCharacter, createLevel, STATS } from "#lib/testing/factories.ts";
+import type { Action, Target } from "./action";
 import { describe, expect, test } from "vitest";
 
 describe.concurrent("ActionService", () => {

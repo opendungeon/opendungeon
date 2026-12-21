@@ -2,7 +2,7 @@ import { ExpressionType } from "#lib/diceroller.ts";
 import { ActionStrategy } from "#lib/domain/actionstrategy.ts";
 import { Campaign } from "#lib/domain/campaign.ts";
 import { CELLS, createCharacter, createLevel, STATS } from "#lib/testing/factories.ts";
-import type { Action, Target } from "./character";
+import type { Action, Target } from "./action";
 import { describe, expect, test } from "vitest";
 
 describe.concurrent("ActionStrategy", () => {
