@@ -1,22 +1,9 @@
 import { ExpressionType } from "#lib/diceroller.ts";
 import { ActionStrategy } from "#lib/domain/actionstrategy.ts";
 import { Campaign } from "#lib/domain/campaign.ts";
-import { createCharacter, STATS } from "#lib/testing/factories.ts";
+import { CELLS, createCharacter, createLevel, STATS } from "#lib/testing/factories.ts";
 import type { Action, Target } from "./character";
-import { Level } from "./level";
 import { describe, expect, test } from "vitest";
-
-const LEVEL = new Level(
-  "id",
-  "name",
-  [],
-  [],
-  [],
-  [
-    [{ traversable: "yes", obstacles: [], pattern: -1 }],
-    [{ traversable: "yes", obstacles: [], pattern: -1 }],
-  ],
-);
 
 describe.concurrent("ActionStrategy", () => {
   test("validateAction accepts no active turn order", () => {
@@ -24,7 +11,8 @@ describe.concurrent("ActionStrategy", () => {
     const currentStats = structuredClone(baseStats);
     const character = createCharacter("characterId", baseStats, currentStats);
     const character2 = createCharacter("characterId2", baseStats, currentStats);
-    const campaign = new Campaign("id", "name", "gameMasterId", [LEVEL.id]);
+    const level = createLevel("id", "name", CELLS);
+    const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
 
     const action: Action = {
       type: "attack",
@@ -42,7 +30,7 @@ describe.concurrent("ActionStrategy", () => {
       targetIds: [character2.id],
     };
 
-    const result = ActionStrategy.validateAction(campaign, LEVEL, character, action, target);
+    const result = ActionStrategy.validateAction(campaign, level, character, action, target);
     expect(result.allowed).toBe(true);
   });
 
@@ -55,7 +43,8 @@ describe.concurrent("ActionStrategy", () => {
     };
     const character = createCharacter("characterId", baseStats, currentStats);
     const character2 = createCharacter("characterId2", baseStats, currentStats);
-    const campaign = new Campaign("id", "name", "gameMasterId", [LEVEL.id]);
+    const level = createLevel("id", "name", CELLS);
+    const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
 
     const action: Action = {
       type: "magic",
@@ -72,7 +61,7 @@ describe.concurrent("ActionStrategy", () => {
       targetIds: [character2.id],
     };
 
-    const received = ActionStrategy.validateAction(campaign, LEVEL, character, action, target);
+    const received = ActionStrategy.validateAction(campaign, level, character, action, target);
     expect(received.allowed).toBe(false);
   });
 
@@ -85,7 +74,8 @@ describe.concurrent("ActionStrategy", () => {
     };
     const character = createCharacter("characterId", baseStats, currentStats);
     const character2 = createCharacter("characterId2", baseStats, currentStats);
-    const campaign = new Campaign("id", "name", "gameMasterId", [LEVEL.id]);
+    const level = createLevel("id", "name", CELLS);
+    const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
     campaign.turnOrder.addCharacters([character]);
 
     const action: Action = {
@@ -103,7 +93,7 @@ describe.concurrent("ActionStrategy", () => {
       targetIds: [character2.id],
     };
 
-    const received = ActionStrategy.validateAction(campaign, LEVEL, character, action, target);
+    const received = ActionStrategy.validateAction(campaign, level, character, action, target);
     expect(received.allowed).toBe(true);
   });
 
@@ -113,13 +103,14 @@ describe.concurrent("ActionStrategy", () => {
       structuredClone(STATS),
       structuredClone(STATS),
     );
-    character.currentStats["initiativeModifier"] = 50
+    character.currentStats["initiativeModifier"] = 50;
     const character2 = createCharacter(
       "characterId2",
       structuredClone(STATS),
       structuredClone(STATS),
     );
-    const campaign = new Campaign("id", "name", "gameMasterId", [LEVEL.id]);
+    const level = createLevel("id", "name", CELLS);
+    const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
     campaign.turnOrder.addCharacters([character, character2]);
     campaign.turnOrder.advance();
 
@@ -138,7 +129,7 @@ describe.concurrent("ActionStrategy", () => {
       targetIds: [character2.id],
     };
 
-    const received = ActionStrategy.validateAction(campaign, LEVEL, character, action, target);
+    const received = ActionStrategy.validateAction(campaign, level, character, action, target);
     expect(received.allowed).toBe(false);
   });
 });

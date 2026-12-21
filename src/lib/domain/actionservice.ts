@@ -43,6 +43,24 @@ export class ActionService {
           turn.usedResources.movement += distance;
         }
       }
+      case "attack": {
+        if (turn) {
+          switch (action.cost) {
+            case "action": {
+              if (turn.usedResources.attacks === 0) {
+                turn.usedResources.actions += 1;
+              }
+              turn.usedResources.attacks += 1;
+            }
+            case "bonusAction": {
+              turn.usedResources.bonusActions += 1;
+              break;
+            }
+            default:
+              break;
+          }
+        }
+      }
       default: {
         break;
       }

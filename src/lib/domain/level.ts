@@ -31,7 +31,7 @@ type Portal = {
   };
 };
 
-type Cell = {
+export type Cell = {
   pattern: number;
   traversable: "yes" | "no" | "difficult";
   obstacles: Obstacle[]; // how do obstacles get combined?

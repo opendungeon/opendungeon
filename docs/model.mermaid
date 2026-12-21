@@ -16,6 +16,8 @@ classDiagram
     Character --* "*" Feature : features
     Character .. Action : builds
     Character .. Target : chooses
+    Stats --* "*" AbilityScore : abilityScores
+    Stats --* "*" SpellSlot : spellSlots
     Inventory --* "*" Item: items
     Item --* "*" CharacterAction : actions
     Item --* "*" Effect : effects
@@ -41,6 +43,7 @@ classDiagram
     EffectType ..|> RollEffect
     EffectType ..|> SaveEffect
     EffectType ..|> StatEffect
+    EffecType ..|> SkillEffect
     DamageEffect --* "*" Damage : damages
     RollEffect --* "*" RollType : rollTypes
     SaveEffect --* SaveDamage : saveDamage
@@ -56,6 +59,7 @@ classDiagram
     ActionType ..|> AttackAction
     ActionType ..|> DashAction
     ActionType ..|> MagicAction
+    ActionType ..|> MoveAction
     ActionType ..|> UtilizeAction
     AttackAction --* "*" Damage : damages
     ActionDestination --* ActionDestinationType : targetType
@@ -85,6 +89,7 @@ classDiagram
         %% bonusAction
         %% attacks
         %% leveledSpellCast
+        %% movement
       }
       class TurnOrder{
         +activeTurn
@@ -96,10 +101,10 @@ classDiagram
     namespace ActionObject {
         class Action{
             +ActionType type
-            +string cost
+            +string cost?
             %% cost: "action" | "bonusAction"
-            +ActionDestination destination
-            +List<Effect> effects
+            +ActionDestination destination?
+            +List<Effect> effects?
         }
         class ActionType {
             <<abstract>>
@@ -112,6 +117,8 @@ classDiagram
         class MagicAction {
             +int slotLevel?
         }
+        class MoveAction {}
+        %% moving is an action because it must interact with turn resources
         class DashAction {}
         class UtilizeAction {}
     }
@@ -209,12 +216,78 @@ classDiagram
         +List<Spell> spells
         +List<Effect> effects
         +List<Features> features
+        +List<Skill> skills
         +getStat(stat)
         +useItem(item, action, target)
         +castSpell(spell, action, target)
         +useFeature(feature, action, target)
       }
-      class Effect{
+      class Stats{
+        +int movementSpeed
+        +int hitDieCount
+        +int maxHitPoints
+        +int currentHitPoints
+        +int temporaryHitPoints
+        +int initiativeModifier
+        +int armorClass
+        +int maxAttacks
+        +Record<string, AbilityScore> abilityScores
+        +Record<number, SpellSlot> spellSlots
+        %% damage multiplier: 0 for immunity, 0.5 for resistance, 1 for normal, 2 for vulnerability
+        +Record<string, float> damageTakenMultipliers
+      }
+      class AbilityScore {
+        +int value
+        +int modifier
+      }
+      class SpellSlot {
+        +int slotMaximum
+        +int current
+      }
+      class Inventory {
+        +List<Item> items
+        +int gold
+        +int silver
+        +int copper
+      }
+      
+    }
+    namespace LevelAggregate {
+      class Cell{
+        +traversable
+      }
+      class Decoration{
+        +Asset asset
+        +Coordinate coordinate
+        +float rotation
+        +float scale
+      }
+      class Level{
+        +Uuid id
+        +String name
+        shortestPath(a, b): List~Coordinate~
+      }
+      class Pattern{
+      }
+      class Traversable{
+        <<enumeration>>
+        YES
+        NO
+        DIFFICULT
+      }
+    }
+    namespace Services {
+        class ActionService{
+            <<Service>>
+            +performAction(campaign, character, action, target)
+        }
+        class ActionStrategy{
+            <<Service>>
+            +validateAction(campaign, character, action, target)
+        }
+    }
+    namespace EffectObject {
+        class Effect{
         +bool isActive
         +List triggers
         +Duration duration?
@@ -275,6 +348,10 @@ classDiagram
         +Expression quantity
         +bool addQuantity
       }
+      class SkillEffect {
+        +string skill
+        +string proficiency
+      }
       class SaveDamage {
         +List<Damage> damages
         +float onSuccessRatio
@@ -322,7 +399,9 @@ classDiagram
         +int threshold
         %% the amount of cells moved for it to trigger
       }
-      class CharacterAction {
+    }
+    namespace CharacterActionObject {
+        class CharacterAction {
         +CharacterActionType type
         +string cost
         %% cost: "action" | "bonusAction"
@@ -342,41 +421,9 @@ classDiagram
       class CharacterOtherAction {
 
       }
-      class Stats{
-        +int movement
-        +int hitDieCount
-        +int maxHitPoints
-        +int currentHitPoints
-        +int temporaryHitPoints
-        +int initiativeModifier
-        +int armorClass
-        +Record<string, Skill> skills
-        +Record<string, AbilityScore> abilityScores
-        +List<SpellSlot> spellSlots
-        %% damage multiplier: 0 for immunity, 0.5 for resistance, 1 for normal, 2 for vulnerability
-        +Record<string, float> damageTakenMultipliers
-      }
-      class AbilityScore {
-        +int value
-        +int modifier
-      }
-      class SpellSlot {
-        +int slotMaximum
-        +int current
-      }
-      class Skill {
-        +string name
-        +string proficiency
-        %% proficiency: none | proficiency | expertise
-        +int modifier
-      }
-      class Inventory {
-        +List<Item> items
-        +int gold
-        +int silver
-        +int copper
-      }
-      class Item {
+    }
+    namespace ItemAggregate {
+        class Item {
         +string name
         +List<string> tags
         +Rarity rarity
@@ -384,49 +431,18 @@ classDiagram
         +List<CharacterAction> actions
         +List<Effect> effects
       }
-      class Spell {
+    }
+    namespace SpellAggregate {
+         class Spell {
         +string name
         +int level
         +List<CharacterAction> actions
       }
-      class Feature {
+    }
+    namespace FeatureAggregate {
+        class Feature {
         +string name
         +List<CharacterAction> actions
         +List<Effect> effects
       }
-    }
-    namespace LevelAggregate {
-      class Cell{
-        +traversable
-      }
-      class Decoration{
-        +Asset asset
-        +Coordinate coordinate
-        +float rotation
-        +float scale
-      }
-      class Level{
-        +Uuid id
-        +String name
-        shortestPath(a, b): List~Coordinate~
-      }
-      class Pattern{
-      }
-      class Traversable{
-        <<enumeration>>
-        YES
-        NO
-        DIFFICULT
-      }
-    }
-    namespace Services {
-        class ActionService{
-            <<Service>>
-            +move(campaign, character, coordinate)
-            +performAction(campaign, character, action, target)
-        }
-        class ActionStrategy{
-            <<Service>>
-            +validateAction(campaign, character, action)
-        }
     }

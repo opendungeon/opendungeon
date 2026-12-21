@@ -5,6 +5,7 @@ import {
   type Spell,
   type Stats,
 } from "#lib/domain/character.ts";
+import { Level, type Cell } from "#lib/domain/level.ts";
 
 export const STATS: Stats = {
   proficiencyBonus: 3,
@@ -46,6 +47,11 @@ export const STATS: Stats = {
   damageTakenMultipliers: {},
 };
 
+export const CELLS: Cell[][] = [
+  [{ traversable: "yes", obstacles: [], pattern: -1 }],
+  [{ traversable: "yes", obstacles: [], pattern: -1 }],
+];
+
 export function createCharacter(
   id: string,
   baseStats: Stats,
@@ -71,4 +77,8 @@ export function createCharacter(
     features,
     effects,
   );
+}
+
+export function createLevel(id: string, name: string, cells: Cell[][] = []): Level {
+  return new Level("id", "name", [], [], [], cells);
 }

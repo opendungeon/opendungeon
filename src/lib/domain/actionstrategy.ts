@@ -62,7 +62,20 @@ export class ActionStrategy {
         break;
       }
       case "attack": {
-        hasSufficientResources = activeTurn.usedResources.attacks > 0;
+        switch (action.cost) {
+          case "action": {
+            hasSufficientResources =
+              activeTurn.usedResources.actions === 0 &&
+              activeTurn.usedResources.attacks < unwrap(character.getStat(["maxAttacks"]));
+            break;
+          }
+          case "bonusAction": {
+            hasSufficientResources = activeTurn.usedResources.bonusActions === 1;
+            break;
+          }
+          default:
+            break;
+        }
         break;
       }
       default:
