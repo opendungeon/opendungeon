@@ -45,7 +45,7 @@ export class BaseRenderElement implements RenderElement {
   private vertexArray: WebGLVertexArrayObject;
   private vertexBuffer: WebGLBuffer;
   private elementBuffer: WebGLBuffer;
-  private count: number;
+  private elementCount: number;
   private instanceBuffer: WebGLBuffer;
   private instanceArena: ArenaAllocator;
   readonly instanceSize: number;
@@ -63,7 +63,7 @@ export class BaseRenderElement implements RenderElement {
     this.vertexBuffer = this.shader.gl.createBuffer();
     this.elementBuffer = this.shader.gl.createBuffer();
     this.instanceBuffer = this.shader.gl.createBuffer();
-    this.count = indices.length;
+    this.elementCount = indices.length;
 
     this.shader.gl.bindVertexArray(this.vertexArray); // MUST GO FIRST
 
@@ -125,7 +125,7 @@ export class BaseRenderElement implements RenderElement {
           type,
           normalized,
           instanceLayout.byteStride,
-          byteOffset + l * size * sizeof(this.shader.gl, type),
+          byteOffset + l * size * sizeof(type),
         );
         this.shader.gl.enableVertexAttribArray(base + l);
         this.shader.gl.vertexAttribDivisor(base + l, 1);
@@ -159,7 +159,7 @@ export class BaseRenderElement implements RenderElement {
 
     gl.drawElementsInstanced(
       gl.TRIANGLES,
-      this.count,
+      this.elementCount,
       gl.UNSIGNED_SHORT,
       0,
       this.instanceArena.size,

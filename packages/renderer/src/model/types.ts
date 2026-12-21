@@ -118,7 +118,7 @@ export type GLTFImage = {
 
 export type GLTFPrimitive = {
   attributes: Record<GLTFMeshAttribute, number>;
-  indices: number;
+  indices?: number;
   material?: number;
   mode?: GLTFPrimitiveMode;
 };
