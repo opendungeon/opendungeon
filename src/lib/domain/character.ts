@@ -161,7 +161,12 @@ export class Character {
     }
 
     for (let i = 1; i < stat.length; i++) {
-      const inner = current[stat[i]];
+      let inner: any;
+      try {
+        inner = current[stat[i]];
+      } catch {
+        return error("Stat not found.");
+      }
       if (i + 1 < stat.length) {
         current = inner;
         continue;

@@ -1,11 +1,12 @@
 import type { Expression } from "#lib/diceroller.ts";
 import type { Coord } from "#lib/point.ts";
+import type { Character } from "./character";
 import type { Damage } from "./damage";
 import type { Effect } from "./effect";
 
 export type CreatureTarget = {
   type: "creature";
-  targetIds: string[];
+  targets: Character[];
 };
 
 export type SpaceTarget = {
@@ -18,32 +19,37 @@ export type Target = CreatureTarget | SpaceTarget;
 
 export type ActionType = "attack" | "dash" | "magic" | "move";
 
-export type Action = {
+type BaseAction = {
   cost?: ActionCost;
   effects?: Effect[];
-} & (
-  | {
-      type: "attack";
-      destination: ActionDestination;
-      attackModifier: number;
-      damages: Damage[];
-    }
-  | {
-      type: "dash";
-    }
-  | {
-      type: "magic";
-      destination: ActionDestination;
-      spellLevel?: number;
-    }
-  | {
-      type: "move";
-    }
-);
+};
+
+export type AttackAction = BaseAction & {
+  type: "attack";
+  destination: ActionDestination;
+  attackModifier: number;
+  damages: Damage[];
+};
+
+export type DashAction = BaseAction & {
+  type: "dash";
+};
+
+export type MagicAction = BaseAction & {
+  type: "magic";
+  destination: ActionDestination;
+  spellLevel?: number;
+};
+
+export type MoveAction = BaseAction & {
+  type: "move";
+};
+
+export type Action = AttackAction | DashAction | MagicAction | MoveAction;
 
 type ActionCost = "action" | "bonusAction";
 
-type EntityType = "self" | "creature" | "object";
+export type EntityType = "self" | "creature" | "object";
 
 type Shape =
   | {
