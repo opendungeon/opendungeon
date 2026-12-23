@@ -29,6 +29,8 @@ export type AttackAction = BaseAction & {
   destination: ActionDestination;
   attackModifier: number;
   damages: Damage[];
+  advantage?: boolean;
+  guaranteedCrit?: boolean;
 };
 
 export type DashAction = BaseAction & {

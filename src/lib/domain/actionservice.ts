@@ -1,4 +1,4 @@
-import { DiceRoller } from "#lib/diceroller.ts";
+import { DiceRoller, ExpressionType, type Expression } from "#lib/diceroller.ts";
 import { ActionStrategy } from "#lib/domain/actionstrategy.ts";
 import type { Campaign } from "#lib/domain/campaign.ts";
 import { Character } from "#lib/domain/character.ts";
@@ -77,21 +77,46 @@ export class ActionService {
               break;
           }
 
-          // attack the target (WIP)
-          const modifier = (action as AttackAction).attackModifier;
+          // attack the target and apply damage (WIP)
+          // todo: move to its own service to simplify this code and for testing purposes
+          const modifier = action.attackModifier;
           const attackResult = unwrap(
-            unwrap(DiceRoller.parse(`1d20 ${modifier >= 0 ? "+" : "-"} ${modifier}`)).evaluate(),
-          ).total;
+            unwrap(
+              DiceRoller.parse(
+                `${action.advantage ? "adv(1d20)" : "1d20"} ${modifier >= 0 ? "+" : "-"} ${modifier}`,
+              ),
+            ).evaluate(),
+          );
           const armorClass = unwrap(target.targets[0].getStat(["armorClass"]));
-          if (attackResult >= armorClass) {
+          if (attackResult.total >= armorClass) {
             (action as AttackAction).damages.forEach(({ type, quantity }) => {
-              const result = unwrap(DiceRoller.fromExpression(quantity).evaluate());
-              const damageMultiplierResult = target.targets[0].getStat(["damageMultipliers", type]);
+              // calculate damage
+              const isCriticalHit =
+                quantity.type === ExpressionType.Dice &&
+                (action.guaranteedCrit ||
+                  (action.advantage
+                    ? attackResult.rolls.slice(0, 2).includes(20)
+                    : attackResult.rolls[0] === 20));
+              const damageRoll = isCriticalHit
+                ? {
+                    ...quantity,
+                    count: quantity.count * 2,
+                  }
+                : quantity;
+              const damage = unwrap(DiceRoller.fromExpression(damageRoll).evaluate());
+
+              // get damage taken multiplier
+              const damageMultiplierResult = target.targets[0].getStat([
+                "damageTakenMultipliers",
+                type,
+              ]);
               const damageMultiplier = damageMultiplierResult.ok ? damageMultiplierResult.value : 1;
+
+              // apply damage to hit points
               const resultingHitpoints = Math.max(
                 0,
                 target.targets[0].currentStats["currentHitPoints"] -
-                  result.total * damageMultiplier,
+                  Math.floor(damage.total * damageMultiplier),
               );
               target.targets[0].currentStats["currentHitPoints"] = resultingHitpoints;
               // todo: trigger effects, apply effects, etc

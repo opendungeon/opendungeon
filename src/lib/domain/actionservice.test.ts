@@ -66,8 +66,9 @@ describe.concurrent("ActionService", () => {
     const action: Action = {
       type: "attack",
       cost: "action",
-      attackModifier: 0,
-      damages: [{ type: "bludgeoning", quantity: { type: ExpressionType.Literal, value: 1 } }],
+      attackModifier: 3,
+      guaranteedCrit: true,
+      damages: [{ type: "bludgeoning", quantity: { type: ExpressionType.Dice, count: 1, sides: 8 } }],
       destination: {
         entityTypes: ["creature"],
         range: 2,
