@@ -16,21 +16,31 @@ export class StaticModelInstance {
   private floats: Float32Array<ArrayBuffer>;
 
   constructor(buffer: ArrayBuffer, byteOffset: number = 0) {
-    this.floats = new Float32Array(buffer, byteOffset, MAT4_FLOAT_SIZE);
+    this.floats = new Float32Array(buffer, byteOffset, MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE);
   }
 
   static get byteLength(): number {
-    return FLOAT_BYTE_SIZE * MAT4_FLOAT_SIZE;
+    return FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE);
   }
 
   static get defaultBuffer(): Uint8Array<ArrayBuffer> {
-    const buffer = new Float32Array(MAT4_FLOAT_SIZE);
-    buffer.set(GLM.mat4.create());
+    const buffer = new Float32Array(MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE);
+
+    const transform = GLM.mat4.create();
+    buffer.set(transform);
+
+    const color = new Float32Array([0, 0, 0, -1]);
+    buffer.set(color, transform.length);
+
     return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   }
 
   set transform(transform: GLM.mat4) {
     this.floats.set(transform);
+  }
+
+  set color(color: Float32Array<ArrayBuffer>) {
+    this.floats.set(color, MAT4_FLOAT_SIZE);
   }
 }
 
@@ -41,10 +51,11 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
   in vec3 a_vertex_position;
   in vec3 a_normal;
   in vec2 a_tex_coord;
-  in vec4 a_color;
+  in vec4 a_base_color;
   in int a_selected_texture;
 
   in mat4 a_model;
+  in vec4 a_color;
 
   uniform mat4 u_view;
   uniform mat4 u_projection;
@@ -57,7 +68,7 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
   void main() {
     gl_Position = u_projection * u_view * a_model * vec4(a_vertex_position.xyz, 1.0);
 
-    v_color = a_color;
+    v_color = a_color.a >= 0.0 ? a_color : a_base_color;
     v_normal = a_normal;
     v_tex_coord = a_tex_coord;
     v_selected_texture = a_selected_texture;
@@ -111,7 +122,7 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
         byteOffset: FLOAT_BYTE_SIZE * (VEC3_FLOAT_SIZE + VEC3_FLOAT_SIZE),
       },
       {
-        name: "a_color",
+        name: "a_base_color",
         size: VEC4_FLOAT_SIZE,
         type: WebGL2RenderingContext.FLOAT,
         normalized: false,
@@ -129,7 +140,7 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
   };
 
   readonly instanceLayout: InstanceLayout = {
-    byteStride: FLOAT_BYTE_SIZE * MAT4_FLOAT_SIZE,
+    byteStride: FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE),
     attributes: [
       {
         name: "a_model",
@@ -138,6 +149,13 @@ export class StaticModelMesh implements Mesh<StaticModelInstance> {
         normalized: false,
         byteOffset: 0,
         locations: 4,
+      },
+      {
+        name: "a_color",
+        size: VEC4_FLOAT_SIZE,
+        type: WebGL2RenderingContext.FLOAT,
+        normalized: false,
+        byteOffset: FLOAT_BYTE_SIZE * MAT4_FLOAT_SIZE,
       },
     ],
   };
