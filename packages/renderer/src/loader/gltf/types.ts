@@ -145,7 +145,7 @@ export type GLTFMesh = {
 };
 
 export type GLTFNode = {
-  name: string;
+  name?: string;
   mesh?: number;
   children?: number[];
   camera?: number;
@@ -169,8 +169,8 @@ export type GLTFScene = {
 };
 
 export type GLTFSkin = {
-  inverseBindMatrices: number;
   joints: number[];
+  inverseBindMatrices?: number;
   skeleton?: number;
 };
 

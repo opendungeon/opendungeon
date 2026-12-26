@@ -1,6 +1,5 @@
 <script lang="ts">
   import Animator from "#lib/animator.ts";
-  import Billboard from "#lib/billboard.ts";
   import {
     PLAYER_COLOR_HEX,
     PLAYER_COLOR_LINEAR,
@@ -10,7 +9,7 @@
   import ErrorDialog from "#lib/components/ErrorDialog.svelte";
   import GameMenu, { type Message } from "#lib/components/GameMenu.svelte";
   import StaticModelViewer from "#lib/components/StaticModelViewer.svelte";
-  import WebGLWindow from "#lib/components/WebGLWindow.svelte";
+  import WebGLWindowV2 from "#lib/components/WebGLWindowV2.svelte";
   import { MouseButton } from "#lib/controller.ts";
   import { Bezier } from "#lib/curves/bezier.ts";
   import type { Curve } from "#lib/curves/index.ts";
@@ -24,7 +23,6 @@
     getCellsInSquare,
   } from "#lib/measure.ts";
   import { Point, degToRad, type Coord } from "#lib/point.ts";
-  import Rectangle from "#lib/rectangle.ts";
   import type { LevelData } from "#lib/server/database/levels.ts";
   import {
     type GameCharacter,
@@ -38,12 +36,13 @@
   import { type PageProps } from "./$types";
   import Icon from "@iconify/svelte";
   import {
-    type Camera,
-    DynamicModel,
-    ModelInstance,
-    OldTexture,
+    DynamicModelInstance,
+    DynamicModelMesh,
     PerspectiveCamera,
-    Renderer,
+    PlaneInstance,
+    PlaneMesh,
+    Scene,
+    Texture,
   } from "@opendungeon/renderer";
   import { tryFetch, unwrap } from "@opendungeon/result";
   import * as GLM from "gl-matrix";
@@ -55,7 +54,6 @@
   const CHARACTER_LABEL_Z_POSITION = 4;
   const DEFAULT_CHARACTER_VELOCITY = 0.008;
   const PING_DURATION = 2000;
-  const TRANSLUCENT_WHITE = new Float32Array([1, 1, 1, 0.6]);
   const CLICK_THRESHOLD_MS = 300;
   const MAXIMUM_MEASURE_DISTANCE = 120; // 120 cells ≈ 300ft.
 
@@ -73,7 +71,6 @@
 
   let canvas = $state<HTMLCanvasElement>();
   let messages: Message[] = $state([]);
-  let loadingCount = $state(0);
   let showRightMenu = $state(true);
   let measureTextOverlay = $state<HTMLDivElement>();
   let selectedCharacterId = $state<string | null>(null);
@@ -87,18 +84,19 @@
   let chatInput = $state<HTMLInputElement>();
   let measureShape = $state<Measurement["shape"]>("path");
   let serverOffset = $state(0);
+  let scene = $state<Scene>();
 
-  let pings: Record<string, { userId: string; point: Point; opacity: number; createdAt: number }> =
-    {};
-  let characterModelId: number;
-  let billboardId: number;
-  let characterInstances: Record<string, { id: number; instance: ModelInstance }> = {};
+  let pings: Record<string, { instanceId: number; userId: string; createdAt: number }> = {};
+  let characterMesh: number;
+  let systemMesh: number;
+  let levelMeshes: number[] = [];
+  let plainTexture: number;
+  let pingTexture: number;
+  let walkTexture: number;
+  let characterInstances: Record<string, number> = {};
   let characterNames: Record<string, HTMLDivElement> = {};
-  let renderer: Renderer;
-  let camera: Camera;
   let animator = new Animator();
   let level: Level | null = null;
-  let rectId: number;
   let holdingForward = false;
   let holdingLeft = false;
   let holdingBackward = false;
@@ -112,32 +110,14 @@
   let middleMouseDownAt = -1;
 
   onMount(() => {
-    renderer = new Renderer(canvas!, {
-      resizeToWindow: true,
-      backgroundColor: new Float32Array([0, 0, 0, 1]),
-    });
-    camera = new PerspectiveCamera(canvas!.width / canvas!.height); // TODO: handle resizing window
-    camera.rotateX(PITCH);
-    camera.zoom = 100;
-    camera.translate(GLM.vec3.fromValues(-GRID_WIDTH / 2, 0, 0));
-
-    rectId = renderer.createElement(Rectangle);
-    loadingCount += 3;
-    Promise.all([
-      renderer.createDynamicGLBElement("/assets/models/human.male.glb"),
-      renderer.createElement(Billboard),
-      renderer.loadTexture("system.plain", new OldTexture(1, 1)),
-      renderer.loadTexture("indicator.ping", "/assets/textures/indicator.ping.webp", {
-        mode: "nearest",
-      }),
-      renderer.loadTexture("indicator.walk", "/assets/textures/indicator.walk.webp", {
-        mode: "nearest",
-      }),
-    ]).then(([res, id]) => {
-      characterModelId = unwrap(res);
-      billboardId = id;
-      loadingCount -= 3;
-    });
+    if (!scene) {
+      throw new Error("Scene not yet created.");
+    }
+    scene.camera = new PerspectiveCamera(canvas!.width / canvas!.height); // TODO: handle resizing window
+    scene.camera.rotateX(PITCH);
+    scene.camera.zoom = 100;
+    scene.camera.translate(GLM.vec3.fromValues(-GRID_WIDTH / 2, 0, 0));
+    init();
 
     client.onload = handleLoad;
     client.onchat = handleChat;
@@ -152,16 +132,29 @@
     client.onlevelload = handleLoadLevel;
     client.onroll = handleRoll;
 
-    loadingCount++;
     client.start().then((res) => {
       unwrap(res);
-      loadingCount--;
     });
 
     return () => {
       client.destroy();
     };
   });
+
+  async function init() {
+    const characterModel = unwrap(await DynamicModelMesh.fromGLTF("/assets/models/human.male.glb"));
+    characterMesh = unwrap(scene!.registerMesh(characterModel));
+
+    const systemTextures = await Promise.all([
+      Promise.resolve(unwrap(Texture.fromPixels(1, 1, new Uint8Array([1])))),
+      Texture.fromUri("/assets/textures/indicator.ping.webp"),
+      Texture.fromUri("/assets/textures/indicator.walk.webp"),
+    ]);
+    systemMesh = unwrap(scene!.registerMesh(PlaneMesh.withTextures(systemTextures)));
+    plainTexture = 0;
+    pingTexture = 1;
+    walkTexture = 2;
+  }
 
   function convertServerToClientState(serverState: GameState): ClientGameState {
     return {
@@ -189,22 +182,6 @@
     return clientCharacter;
   }
 
-  function getCameraLookingAt(): Point {
-    const cameraWorld = GLM.mat4.create();
-    GLM.mat4.invert(cameraWorld, camera.view);
-
-    const cameraTranslation = GLM.vec3.create();
-    GLM.mat4.getTranslation(cameraTranslation, cameraWorld);
-
-    const forward = GLM.vec3.fromValues(0, 0, -1);
-    GLM.vec3.transformMat4(forward, forward, cameraWorld);
-    GLM.vec3.sub(forward, forward, cameraTranslation);
-    GLM.vec3.normalize(forward, forward);
-    const lookingAt = renderer.getRayWorldIntersect(cameraTranslation, forward);
-
-    return Point.fromCoord(lookingAt);
-  }
-
   function getLineTransform(from: Coord, to: Coord): GLM.mat4 {
     const difference = Point.fromCoord(to).subtract(from);
     const halfDifference = difference.scale(0.5);
@@ -227,26 +204,17 @@
   }
 
   function deleteAllCharacters() {
-    loadingCount++;
-
     gameState.characters = {};
     selectedCharacterId = null;
     draggingCharacterId = undefined;
     isDraggingCharacter = false;
     cameraLocked = false;
 
-    try {
-      const character = renderer.getElement<DynamicModel>(characterModelId);
-      Object.values(characterInstances).forEach(({ id }) => character.deleteInstance(id));
-    } catch {
-      console.warn("Cannot delete instances on missing element.");
-    }
+    unwrap(scene!.deleteAllMeshInstances(characterMesh));
     characterInstances = {};
 
     Object.values(characterNames).forEach((div) => div.remove());
     characterNames = {};
-
-    loadingCount--;
   }
 
   function getMeasurementComponents(measurement: Measurement): {
@@ -295,66 +263,57 @@
 
     mouseWorldCoord = !mouseCanvasCoord
       ? undefined
-      : Point.fromCoord(renderer.canvasCoordToWorldCoord(camera, mouseCanvasCoord)).round();
+      : Point.fromCoord(unwrap(scene!.canvasCoordToWorldCoord(mouseCanvasCoord))).round();
 
-    // TODO: handle setting animation state in draw (will require storing animation state somewhere)
-    if (loadingCount === 0) {
-      for (const character of Object.values(gameState.characters)) {
-        const inst = characterInstances[character.characterId];
-        if (!inst) {
-          // TODO: figure out why this occurs.
-          console.warn("Instance not yet loaded.");
-          continue;
-        }
+    for (const character of Object.values(gameState.characters)) {
+      const instanceId = characterInstances[character.characterId];
 
-        const t =
-          character.curve.length === 0
-            ? 0
-            : clamp(
-                (character.velocity * (time - character.lastMoveTime)) / character.curve.length,
-                0,
-                1,
-              );
-        const { x, y } = character.curve.getPoint(t);
-        const rad = character.curve.getAngle(t);
-        const isMoving = 0 < t && t < 1;
+      const t =
+        character.curve.length === 0
+          ? 0
+          : clamp(
+              (character.velocity * (time - character.lastMoveTime)) / character.curve.length,
+              0,
+              1,
+            );
+      const { x, y } = character.curve.getPoint(t);
+      const rad = character.curve.getAngle(t);
+      const isMoving = 0 < t && t < 1;
 
-        GLM.mat4.identity(inst.instance.transform);
-        GLM.mat4.translate(
-          inst.instance.transform,
-          inst.instance.transform,
-          GLM.vec3.fromValues(x, y, 0.1),
-        );
-        GLM.mat4.rotateZ(
-          inst.instance.transform,
-          inst.instance.transform,
-          character.curve.length === 0 ? 0 : rad + 0.5 * Math.PI,
-        );
-        GLM.mat4.rotateX(inst.instance.transform, inst.instance.transform, 0.5 * Math.PI);
-        GLM.mat4.scale(
-          inst.instance.transform,
-          inst.instance.transform,
-          GLM.vec3.fromValues(2, 2, 2),
-        );
+      const transform = GLM.mat4.create();
+      GLM.mat4.translate(transform, transform, GLM.vec3.fromValues(x, y, 0.1));
+      GLM.mat4.rotateZ(
+        transform,
+        transform,
+        character.curve.length === 0 ? 0 : rad + 0.5 * Math.PI,
+      );
+      GLM.mat4.rotateX(transform, transform, 0.5 * Math.PI);
+      GLM.mat4.scale(transform, transform, GLM.vec3.fromValues(2, 2, 2));
 
-        const animation = isMoving ? "Run" : "Idle";
-        const { duration } = inst.instance.model.animations[animation];
-        const animationFrame = (time / 1000) % duration;
-        unwrap(inst.instance.applyAnimation(animation, animationFrame));
-        inst.instance.updateTransforms();
-        unwrap(inst.instance.computeSkinningMatrix());
-      }
+      const instance = unwrap(
+        scene!.getMeshInstance<DynamicModelInstance>(characterMesh, instanceId),
+      );
+
+      const animation = isMoving ? "Run" : "Idle";
+      const { duration } = instance.animations[animation];
+      const animationFrame = (time / 1000) % duration;
+      instance.pose(animation, animationFrame);
+      instance.transform = transform;
     }
 
-    for (const [key, value] of Object.entries(pings)) {
-      const t = clamp(time - value.createdAt, 0, PING_DURATION) / PING_DURATION;
+    for (const [key, { userId, instanceId, createdAt }] of Object.entries(pings)) {
+      const t = clamp(time - createdAt, 0, PING_DURATION) / PING_DURATION;
       if (t >= 1) {
         delete pings[key];
+        scene!.deleteMeshInstance(systemMesh, instanceId);
         continue;
       }
 
       const opacity = Math.abs(Math.sin(t * 3 * Math.PI));
-      pings[key] = { ...value, opacity };
+      const instance = unwrap(scene!.getMeshInstance<PlaneInstance>(systemMesh, instanceId));
+      const rgba: GLM.vec4 = PLAYER_COLOR_RGBA[getPlayerColor(userId)];
+      rgba[3] = opacity;
+      instance.color = rgba;
     }
 
     const isLocalMeasuring = rightMouseDownAt > 0 && selectedCharacterId;
@@ -434,7 +393,7 @@
             }
           : { end: measurement.path.at(-1), distance: calculatePathDistance(measurement.path) };
       if (end) {
-        const canvasCoord = renderer.worldCoordToCanvasCoord(camera, end.x, end.y);
+        const canvasCoord = unwrap(scene!.worldCoordToCanvasCoord(end.x, end.y));
         span.style.display = "block";
         span.style.top = `${canvasCoord.y}px`;
         span.style.left = `${canvasCoord.x + 8}px`;
@@ -460,152 +419,40 @@
       }
 
       if (dx != 0 || dy != 0) {
-        camera.translate(
+        scene!.camera!.translate(
           GLM.vec3.fromValues(CAMERA_VELOCITY * dx * dt, CAMERA_VELOCITY * dy * dt, 0),
         );
       }
     } else if (selectedCharacterId) {
-      const inst = characterInstances[selectedCharacterId];
-      if (inst) {
-        const characterTranslation = GLM.vec3.create();
-        GLM.mat4.getTranslation(characterTranslation, inst.instance.transform);
-        const [x, y] = characterTranslation;
-        const point = new Point(x, y + 3);
-        const lookingAt = getCameraLookingAt();
-        const t = 1 - Math.exp(-dt / 200);
-        const midpoint = Point.lerp(lookingAt, point, t);
-        const dx = midpoint.x - lookingAt.x;
-        const dy = midpoint.y - lookingAt.y;
-        camera.translate(GLM.vec3.fromValues(-dx, -dy, 0));
-      }
+      const instanceId = characterInstances[selectedCharacterId];
+      const instance = unwrap(
+        scene!.getMeshInstance<DynamicModelInstance>(characterMesh, instanceId),
+      );
+      const characterTranslation = GLM.vec3.create();
+      GLM.mat4.getTranslation(characterTranslation, instance.transform);
+      const [x, y] = characterTranslation;
+      const point = new Point(x, y + 3);
+      const lookingAt = scene!.cameraLookingAt!;
+      const t = 1 - Math.exp(-dt / 200);
+      const midpoint = Point.lerp(lookingAt, point, t);
+      const dx = midpoint.x - lookingAt.x;
+      const dy = midpoint.y - lookingAt.y;
+      scene!.camera!.translate(GLM.vec3.fromValues(-dx, -dy, 0));
     }
   }
 
-  function draw(time: number) {
-    if (!level || loadingCount >= 1) {
-      return;
-    }
-
-    renderer.clear();
-
-    level.draw(renderer, camera);
-
-    // draw pings
-    const pingValues = Object.values(pings);
-    if (pingValues.length >= 1) {
-      const billboard = renderer.getAndUseElement<Billboard>(billboardId);
-      renderer.useTexture("indicator.ping");
-      billboard.setCamera(camera);
-      const buffer = billboard.allocate(pingValues.length);
-
-      for (let i = 0; i < pingValues.length; i++) {
-        const { userId, opacity, point } = pingValues[i];
-
-        const offset = i * billboard.instanceSize;
-        const transform = GLM.mat4.create();
-        GLM.mat4.translate(
-          transform,
-          transform,
-          GLM.vec3.fromValues(point.x + 0.5, point.y + 0.5, 1),
-        );
-        GLM.mat4.scale(transform, transform, GLM.vec3.fromValues(2, 2, 2));
-
-        const color = getPlayerColor(userId);
-        const rgba = PLAYER_COLOR_RGBA[color].slice();
-        rgba[3] = opacity;
-
-        buffer.set(transform, offset);
-        buffer.set(rgba, offset + transform.length);
-      }
-
-      billboard.draw();
-    }
-
-    // draw walk indicators
-    const movingCharacters = Object.values(gameState.characters).filter(
-      ({ lastMoveTime, velocity, curve }) => {
-        const t = clamp((velocity * (time - lastMoveTime)) / curve.length, 0, 1);
-        return 0 < t && t < 1;
-      },
-    );
-    if (movingCharacters.length >= 1) {
-      const billboard = renderer.getAndUseElement<Billboard>(billboardId);
-      renderer.useTexture("indicator.walk");
-      billboard.setCamera(camera);
-      const buffer = billboard.allocate(movingCharacters.length);
-
-      for (let i = 0; i < movingCharacters.length; i++) {
-        const { userId, curve } = movingCharacters[i];
-        const { x, y } = curve.end;
-
-        const offset = i * billboard.instanceSize;
-        const transform = GLM.mat4.create();
-        GLM.mat4.translate(transform, transform, GLM.vec3.fromValues(x, y, 1));
-        GLM.mat4.scale(transform, transform, GLM.vec3.fromValues(1.5, 1.5, 1.5));
-
-        const color = getPlayerColor(userId);
-        const rgba = PLAYER_COLOR_RGBA[color];
-
-        buffer.set(transform, offset);
-        buffer.set(rgba, offset + transform.length);
-      }
-
-      billboard.draw();
-    }
-
-    // draw measurements
-    const rect = renderer.getAndUseElement<Rectangle>(rectId);
-    rect.setCamera(camera);
-    renderer.useTexture("system.plain");
-    for (const { userId, measurement } of Object.values(gameState.players)) {
-      if (!measurement) {
-        continue;
-      }
-
-      const { lines, cells } = getMeasurementComponents(measurement);
-      const buffer = rect.allocate(lines.length + cells.length);
-      const color = PLAYER_COLOR_RGBA[getPlayerColor(userId)];
-
-      for (let i = 0; i < lines.length; i++) {
-        const offset = i * rect.instanceSize;
-        const { start, end } = lines[i];
-        const transform = getLineTransform(start, end);
-        buffer.set(transform, offset);
-        buffer.set(color, offset + transform.length);
-      }
-
-      for (let i = 0; i < cells.length; i++) {
-        const offset = (i + lines.length) * rect.instanceSize;
-        const { x, y } = cells[i];
-        const transform = GLM.mat4.create();
-        GLM.mat4.translate(transform, transform, GLM.vec3.fromValues(x, y, 0.11));
-        buffer.set(transform, offset);
-        buffer.set(TRANSLUCENT_WHITE, offset + transform.length);
-      }
-
-      rect.draw();
-    }
-
-    // draw characters
-    const model = renderer.getAndUseElement<DynamicModel>(characterModelId);
-    model.setCamera(camera);
-    model.draw();
-
+  function draw() {
     // position character names
     // TODO: cull off-screen names or constrain them to the window
     for (const [characterId, nameElement] of Object.entries(characterNames)) {
-      const instance = characterInstances[characterId];
-      if (!instance) {
-        continue;
-      }
-
+      const instanceId = characterInstances[characterId];
+      const instance = unwrap(
+        scene!.getMeshInstance<DynamicModelInstance>(characterMesh, instanceId),
+      );
       const translation = GLM.vec3.create();
-      GLM.mat4.getTranslation(translation, instance.instance.transform);
-      const coord = renderer.worldCoordToCanvasCoord(
-        camera,
-        translation[0],
-        translation[1],
-        CHARACTER_LABEL_Z_POSITION,
+      GLM.mat4.getTranslation(translation, instance.transform);
+      const coord = unwrap(
+        scene!.worldCoordToCanvasCoord(translation[0], translation[1], CHARACTER_LABEL_Z_POSITION),
       );
 
       nameElement.style.transform = `translate(${coord.x}px, ${coord.y}px) translate(-50%, -100%)`;
@@ -657,25 +504,16 @@
   }
 
   function handleCharacterLoad(event: GameEventHandlers["characterload"]) {
-    loadingCount++;
-    const model = renderer.getElement<DynamicModel>(characterModelId);
-    const { id, instance } = model.createInstance();
+    const instanceId = unwrap(scene!.createMeshInstance(characterMesh));
+    const instance = unwrap(
+      scene!.getMeshInstance<DynamicModelInstance>(characterMesh, instanceId),
+    );
 
     const color = getPlayerColor(event.userId);
     const linear = PLAYER_COLOR_LINEAR[color];
-    instance.defaultMaterial = {
-      name: "color.solid",
-      baseColorFactor: linear,
-      alphaMode: "OPAQUE",
-      alphaCutoff: 0,
-      doubleSided: false,
-    };
+    // TODO: set instance color
 
-    characterInstances[event.characterId] = {
-      id,
-      instance,
-    };
-    loadingCount--;
+    characterInstances[event.characterId] = instanceId;
 
     const lastMove = {
       path: [event.coord],
@@ -734,9 +572,8 @@
       cameraLocked = false;
     }
 
-    if (characterInstances[characterId]) {
-      const model = renderer.getElement<DynamicModel>(characterModelId);
-      model.deleteInstance(characterInstances[characterId].id);
+    if (characterInstances[characterId] !== undefined) {
+      unwrap(scene!.deleteMeshInstance(characterMesh, characterInstances[characterId]));
       delete characterInstances[characterId];
       delete gameState.characters[characterId];
       characterNames[characterId].remove();
@@ -746,27 +583,29 @@
 
   function handlePing(event: GameEventHandlers["ping"]) {
     const pingId = crypto.randomUUID();
+    const instanceId = unwrap(scene!.createMeshInstance(systemMesh));
     pings[pingId] = {
       userId: event.userId,
-      point: Point.fromCoord(event.coord),
-      opacity: 0,
       createdAt: Date.now(),
+      instanceId,
     };
   }
 
   async function handleLoadLevel(event: GameEventHandlers["levelload"]) {
     deleteAllCharacters();
 
-    level = Level.load(event.data);
-    loadingCount++;
-    await level.loadAssets(renderer).then(() => loadingCount--);
-    const { x, y } = level.center;
+    levelMeshes.forEach((mesh) => unwrap(scene!.unregisterMesh(mesh)));
 
-    camera.zoom = DEFAULT_ZOOM;
-    const lookingAt = getCameraLookingAt();
+    const level = Level.load(event.data);
+    const { meshIds } = await level.loadScene(scene!);
+    levelMeshes = meshIds;
+
+    const { x, y } = level.center;
+    scene!.camera!.zoom = DEFAULT_ZOOM;
+    const lookingAt = scene!.cameraLookingAt!;
     const dx = x - lookingAt.x;
     const dy = y - lookingAt.y;
-    camera.translate(GLM.vec3.fromValues(-dx, -dy, 0));
+    scene!.camera!.translate(GLM.vec3.fromValues(-dx, -dy, 0));
   }
 
   function handleRoll(event: GameEventHandlers["roll"]) {
@@ -795,12 +634,14 @@
   function handleClear() {
     rightMouseDownAt = -1;
     isDraggingCharacter = false;
-    const model = renderer.getElement<DynamicModel>(characterModelId);
-    model.deleteInstance(draggingCharacterId);
+    if (draggingCharacterId !== undefined) {
+      unwrap(scene!.deleteMeshInstance(characterMesh, draggingCharacterId));
+      draggingCharacterId = undefined;
+    }
   }
 
   async function handleLeftMouseDown(event: MouseEvent) {
-    const { x, y } = renderer.canvasCoordToWorldCoord(camera, event);
+    const { x, y } = unwrap(scene!.canvasCoordToWorldCoord(event));
     const rounded = new Point(x, y).round();
     chatInput!.blur();
 
@@ -813,7 +654,7 @@
 
   function handleLeftMouseUp(event: MouseEvent) {
     if (isDraggingCharacter) {
-      const coord = renderer.canvasCoordToWorldCoord(camera, event);
+      const coord = unwrap(scene!.canvasCoordToWorldCoord(event));
       const rounded = new Point(coord.x, coord.y).round();
       const characterId = isGameMaster ? selectedCharacterId! : crypto.randomUUID();
       const characterIndex = data.characters.findIndex((c) => c.character_id === characterId);
@@ -826,7 +667,10 @@
         }
       });
       isDraggingCharacter = false;
-      renderer.getElement<DynamicModel>(characterModelId).deleteInstance(draggingCharacterId);
+      if (draggingCharacterId !== undefined) {
+        unwrap(scene!.deleteMeshInstance(characterMesh, draggingCharacterId));
+        draggingCharacterId = undefined;
+      }
     }
   }
 
@@ -835,14 +679,14 @@
   }
 
   function handleScroll(event: WheelEvent) {
-    const before = renderer.canvasCoordToWorldCoord(camera, event);
-    const zoomDelta = 1 + Math.pow(camera.zoom, 2.25) / 1000;
-    const newZoom = camera.zoom + (event.deltaY > 0 ? zoomDelta : -zoomDelta);
-    camera.zoom = Math.min(MAXIMUM_ZOOM, Math.max(MINIMUM_ZOOM, newZoom));
-    const after = renderer.canvasCoordToWorldCoord(camera, event);
+    const before = unwrap(scene!.canvasCoordToWorldCoord(event));
+    const zoomDelta = 1 + Math.pow(scene!.camera!.zoom, 2.25) / 1000;
+    const newZoom = scene!.camera!.zoom + (event.deltaY > 0 ? zoomDelta : -zoomDelta);
+    scene!.camera!.zoom = Math.min(MAXIMUM_ZOOM, Math.max(MINIMUM_ZOOM, newZoom));
+    const after = unwrap(scene!.canvasCoordToWorldCoord(event));
     const dx = after.x - before.x;
     const dy = after.y - before.y;
-    camera.translate(GLM.vec3.fromValues(dx, dy, 0));
+    scene!.camera!.translate(GLM.vec3.fromValues(dx, dy, 0));
   }
 
   function handleMiddleMouseDown() {
@@ -856,7 +700,7 @@
     }
 
     if (Date.now() - middleMouseDownAt <= CLICK_THRESHOLD_MS) {
-      const { x, y } = renderer.canvasCoordToWorldCoord(camera, event);
+      const { x, y } = unwrap(scene!.canvasCoordToWorldCoord(event));
       const coord = new Point(x, y).round().scale(0.5).floor().scale(2.0);
       await client.ping(coord).then((res) => !res.ok && console.error("failed to ping"));
     }
@@ -920,11 +764,11 @@
 </script>
 
 <main class="relative grid h-dvh justify-start overflow-hidden">
-  <WebGLWindow
+  <WebGLWindowV2
     {draw}
     {tick}
+    bind:scene
     startTime={serverOffset}
-    bind:canvas
     onpointerleave={handleClear}
     onleftmousedown={handleLeftMouseDown}
     onleftmouseup={handleLeftMouseUp}
@@ -941,7 +785,7 @@
     ondbltap={(event) => {
       if (event.key === " " && selectedCharacterId) {
         cameraLocked = true;
-        camera.zoom = DEFAULT_ZOOM;
+        scene!.camera!.zoom = DEFAULT_ZOOM;
       }
     }}
     onkeydown={handleKeyDown}

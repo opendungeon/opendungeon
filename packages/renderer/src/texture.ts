@@ -25,25 +25,17 @@ export class TextureV3 {
     readonly height: number,
   ) {}
 
-  static async fromUri(uri: string): Promise<Result<TextureV3, string>> {
+  static async fromUri(uri: string): Promise<TextureV3> {
     const image = new Image();
     image.src = uri;
 
-    try {
-      await new Promise((res, rej) => {
-        image.addEventListener("load", res);
-        image.addEventListener("error", rej);
-        image.addEventListener("abort", rej);
-      });
+    await new Promise((res, rej) => {
+      image.addEventListener("load", res);
+      image.addEventListener("error", rej);
+      image.addEventListener("abort", rej);
+    });
 
-      return ok(new TextureV3(image, image.width, image.height));
-    } catch (e) {
-      if (e instanceof Error) {
-        return error(e.message);
-      }
-
-      return error("Unknown error.");
-    }
+    return new TextureV3(image, image.width, image.height);
   }
 
   static fromPixels(
@@ -61,27 +53,19 @@ export class TextureV3 {
   static async fromBuffer(
     buffer: Uint8Array<ArrayBuffer>,
     type: string = "image/jpeg",
-  ): Promise<Result<TextureV3, string>> {
-    try {
-      const image = new Image();
-      const blob = new Blob([buffer], { type });
-      const load = new Promise((res, rej) => {
-        image.onload = res;
-        image.onerror = (reason) => {
-          rej(reason);
-        };
-      });
-      image.src = URL.createObjectURL(blob);
-      await load;
+  ): Promise<TextureV3> {
+    const image = new Image();
+    const blob = new Blob([buffer], { type });
+    const load = new Promise((res, rej) => {
+      image.onload = res;
+      image.onerror = (reason) => {
+        rej(reason);
+      };
+    });
+    image.src = URL.createObjectURL(blob);
+    await load;
 
-      URL.revokeObjectURL(image.src);
-      return ok(new TextureV3(image, image.width, image.height));
-    } catch (e) {
-      return error(
-        e instanceof Error
-          ? e.message
-          : "Unknown error has occurred while loading texture from buffer.",
-      );
-    }
+    URL.revokeObjectURL(image.src);
+    return new TextureV3(image, image.width, image.height);
   }
 }

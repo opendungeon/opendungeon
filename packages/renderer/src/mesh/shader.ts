@@ -1,5 +1,6 @@
 import type { Mesh } from ".";
 import type { Camera } from "../camera";
+import { MAX_DYNAMIC_INSTANCE_COUNT, SAMPLER_SIZE } from "../consts";
 import { sizeof } from "../utils";
 import { error, ok, type Result } from "@opendungeon/result";
 
@@ -42,11 +43,23 @@ export class ShaderV2 {
     private elementCount: number,
     private uniforms: Record<string, WebGLUniformLocation>,
     private textureArray: WebGLTexture | undefined,
+    private palette: WebGLTexture | undefined,
   ) {}
 
   static create(gl: WebGL2RenderingContext, mesh: Mesh): Result<ShaderV2, string> {
-    const vertexShader = compileShaderSource(gl, gl.VERTEX_SHADER, mesh.vertexShader);
-    const fragmentShader = compileShaderSource(gl, gl.FRAGMENT_SHADER, mesh.fragmentShader);
+    gl.activeTexture(gl.TEXTURE0);
+
+    const vertexShaderResult = compileShaderSource(gl, gl.VERTEX_SHADER, mesh.vertexShader);
+    if (!vertexShaderResult.ok) {
+      return vertexShaderResult;
+    }
+    const vertexShader = vertexShaderResult.value;
+
+    const fragmentShaderResult = compileShaderSource(gl, gl.FRAGMENT_SHADER, mesh.fragmentShader);
+    if (!fragmentShaderResult.ok) {
+      return fragmentShaderResult;
+    }
+    const fragmentShader = fragmentShaderResult.value;
 
     const program = gl.createProgram();
     gl.attachShader(program, vertexShader);
@@ -55,6 +68,9 @@ export class ShaderV2 {
     const linkSuccessful = gl.getProgramParameter(program, gl.LINK_STATUS);
     if (!linkSuccessful) {
       const log = gl.getProgramInfoLog(program);
+      gl.deleteProgram(program);
+      gl.deleteShader(vertexShader);
+      gl.deleteShader(fragmentShader);
       return error(`Failed to link shader program: ${log}`);
     }
 
@@ -83,6 +99,11 @@ export class ShaderV2 {
       const attribute = mesh.vertexLayout.attributes[i]!;
       const location = gl.getAttribLocation(program, attribute.name);
       if (location === -1) {
+        gl.deleteProgram(program);
+        gl.deleteVertexArray(vertexArray);
+        gl.deleteBuffer(vertexBuffer);
+        gl.deleteBuffer(elementBuffer);
+        gl.deleteBuffer(instanceBuffer);
         return error(`Failed to get attribute location for "${attribute.name}".`);
       }
 
@@ -108,6 +129,11 @@ export class ShaderV2 {
 
       const base = gl.getAttribLocation(program, name);
       if (base === -1) {
+        gl.deleteProgram(program);
+        gl.deleteVertexArray(vertexArray);
+        gl.deleteBuffer(vertexBuffer);
+        gl.deleteBuffer(elementBuffer);
+        gl.deleteBuffer(instanceBuffer);
         return error(`Failed to get attribute location for "${name}".`);
       }
 
@@ -133,62 +159,93 @@ export class ShaderV2 {
     for (const uniform of [...BASE_UNIFORMS, ...(mesh.additionalUniforms ?? [])]) {
       const location = gl.getUniformLocation(program, uniform);
       if (location === null) {
+        gl.deleteProgram(program);
+        gl.deleteVertexArray(vertexArray);
+        gl.deleteBuffer(vertexBuffer);
+        gl.deleteBuffer(elementBuffer);
+        gl.deleteBuffer(instanceBuffer);
         return error(`Failed to get uniform location for "${uniform}".`);
       }
       uniforms[uniform] = location;
     }
 
-    // gen textures
-    const textureArray =
-      mesh.textures.length < 1
-        ? undefined
-        : (() => {
-            const firstTexture = mesh.textures[0]!;
-            const { width, height } = firstTexture;
+    // load textures
+    let loadedTextureArray: WebGLTexture | undefined;
+    if (mesh.textures.length >= 1) {
+      const firstTexture = mesh.textures[0]!;
+      const { width, height } = firstTexture;
 
-            const textureArray = gl.createTexture();
-            gl.bindTexture(gl.TEXTURE_2D_ARRAY, textureArray);
+      const textureArray = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, textureArray);
 
-            const levels = Math.floor(Math.log2(Math.max(width, height))) + 1;
-            gl.texStorage3D(
-              gl.TEXTURE_2D_ARRAY,
-              levels,
-              gl.RGBA8,
-              width,
-              height,
-              mesh.textures.length,
-            );
+      const levels = Math.floor(Math.log2(Math.max(width, height))) + 1;
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, width, height, mesh.textures.length);
 
-            for (let i = 0; i < mesh.textures.length; i++) {
-              const texture = mesh.textures[i]!;
-              if (texture.width !== width || texture.height !== height) {
-                return error("Cannot generate textures with differing dimensions.");
-              }
+      for (let i = 0; i < mesh.textures.length; i++) {
+        const texture = mesh.textures[i]!;
+        if (texture.width !== width || texture.height !== height) {
+          gl.deleteProgram(program);
+          gl.deleteVertexArray(vertexArray);
+          gl.deleteBuffer(vertexBuffer);
+          gl.deleteBuffer(elementBuffer);
+          gl.deleteBuffer(instanceBuffer);
+          gl.deleteTexture(textureArray);
+          return error("Cannot generate textures with differing dimensions.");
+        }
 
-              gl.texSubImage3D(
-                gl.TEXTURE_2D_ARRAY,
-                0,
-                0,
-                0,
-                i,
-                width,
-                height,
-                1,
-                gl.RGBA,
-                gl.UNSIGNED_BYTE,
-                texture.data as Uint8Array,
-              );
-            }
-            gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          0,
+          0,
+          0,
+          i,
+          width,
+          height,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          texture.data as Uint8Array,
+        );
+      }
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
 
-            // repeat and nearest neighbor filtering
-            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
-            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
-            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      // repeat and nearest neighbor filtering
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
-            return textureArray;
-          })();
+      loadedTextureArray = textureArray;
+    }
+
+    // load palette
+    let loadedPalette: WebGLTexture | undefined;
+    if (mesh.rig) {
+      const palette = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, palette);
+
+      const width = SAMPLER_SIZE;
+      const height = Math.ceil(
+        (MAX_DYNAMIC_INSTANCE_COUNT * mesh.rig.paletteSize * 4) / SAMPLER_SIZE,
+      );
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA32F,
+        width,
+        height,
+        0,
+        gl.RGBA,
+        gl.FLOAT,
+        new Float32Array(width * height * 4),
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+      loadedPalette = palette;
+    }
 
     return ok(
       new ShaderV2(
@@ -199,7 +256,8 @@ export class ShaderV2 {
         instanceBuffer,
         elementCount,
         uniforms,
-        textureArray,
+        loadedTextureArray,
+        loadedPalette,
       ),
     );
   }
@@ -207,7 +265,8 @@ export class ShaderV2 {
   use(gl: WebGL2RenderingContext) {
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vertexArray);
-    if (this.textureArray) {
+    if (this.textureArray !== undefined) {
+      gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.textureArray);
     }
   }
@@ -217,11 +276,59 @@ export class ShaderV2 {
     gl.bufferData(gl.ARRAY_BUFFER, buffer, gl.DYNAMIC_DRAW);
   }
 
+  loadPaletteBuffer(gl: WebGL2RenderingContext, buffer: Uint8Array<ArrayBuffer>) {
+    if (this.palette === undefined) {
+      console.warn("Cannot load joint buffer onto a shader with no joints.");
+      return;
+    }
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.palette);
+    gl.uniform1i(this.uniforms["u_palettes"]!, 1);
+
+    const joints = new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4);
+    const totalTexels = joints.length / 4;
+    const width = SAMPLER_SIZE;
+    const fullRows = Math.floor(totalTexels / width);
+    const remainder = totalTexels % width;
+    const rowFloats = fullRows * width * 4;
+
+    if (fullRows > 0) {
+      const height = fullRows;
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        width,
+        height,
+        gl.RGBA,
+        gl.FLOAT,
+        joints.subarray(0, rowFloats),
+      );
+    }
+
+    if (remainder > 0) {
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        fullRows,
+        remainder,
+        1,
+        gl.RGBA,
+        gl.FLOAT,
+        joints.subarray(rowFloats, rowFloats + remainder * 4),
+      );
+    }
+  }
+
   drawInstances(gl: WebGL2RenderingContext, count: number) {
     gl.drawElementsInstanced(gl.TRIANGLES, this.elementCount, gl.UNSIGNED_INT, 0, count);
   }
 
   destroy(gl: WebGL2RenderingContext) {
+    gl.deleteTexture(this.palette ?? null);
     gl.deleteTexture(this.textureArray ?? null);
     gl.deleteVertexArray(this.vertexArray);
     gl.deleteBuffer(this.vertexBuffer);
@@ -240,22 +347,24 @@ function compileShaderSource(
   gl: WebGL2RenderingContext,
   type: GLenum,
   source: string,
-): WebGLShader {
+): Result<WebGLShader, string> {
+  const header = "#version 300 es\n";
+
   const shader = gl.createShader(type);
   if (!shader) {
-    throw new Error("failed to create shader");
+    return error("failed to create shader");
   }
 
-  gl.shaderSource(shader, source);
+  gl.shaderSource(shader, header + "\n" + source);
   gl.compileShader(shader);
-  const ok = gl.getShaderParameter(shader, gl.COMPILE_STATUS);
-  if (!ok) {
+  const success = gl.getShaderParameter(shader, gl.COMPILE_STATUS);
+  if (!success) {
     const log = gl.getShaderInfoLog(shader);
     gl.deleteShader(shader);
-    throw new Error(`failed to compile shader: ${log}`);
+    return error(`failed to compile shader: ${log}`);
   }
 
-  return shader;
+  return ok(shader);
 }
 
 function loadAttributePointer(
@@ -269,9 +378,11 @@ function loadAttributePointer(
 ) {
   switch (type) {
     case gl.INT:
-    case gl.UNSIGNED_INT:
     case gl.SHORT:
+    case gl.BYTE:
+    case gl.UNSIGNED_INT:
     case gl.UNSIGNED_SHORT:
+    case gl.UNSIGNED_BYTE:
       gl.vertexAttribIPointer(location, size, type, byteStride, byteOffset);
       break;
     default:

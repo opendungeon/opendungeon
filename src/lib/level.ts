@@ -4,7 +4,7 @@ import { Point, degToRad } from "#lib/point.ts";
 import { aStar } from "#lib/search.ts";
 import Tile from "#lib/tile.ts";
 import type { LevelData } from "./server/database/levels";
-import { Renderer, StaticModel, type Camera } from "@opendungeon/renderer";
+import { PlaneInstance, PlaneMesh, Renderer, Scene, StaticModel, StaticModelInstance, StaticModelMesh, Texture, type Camera } from "@opendungeon/renderer";
 import { error, expect, unwrap } from "@opendungeon/result";
 import * as GLM from "gl-matrix";
 
@@ -172,84 +172,43 @@ export class Level {
   /**
    * __CLIENT ONLY__: Draw the level using `renderer` and `camera`.
    */
-  draw(renderer: Renderer, camera: Camera) {
-    if (this._tileId < 0) {
-      console.warn("Tile asset not loaded.");
-      return;
-    }
+  async loadScene(scene: Scene): Promise<{meshIds: number[]}> {
+    const decorationMeshes = await Promise.all(
+      this.decorations.map(async (uri) =>
+        unwrap(scene!.registerMesh(unwrap(await StaticModelMesh.fromGLTF(uri)))),
+      ),
+    );
 
-    const cellsByTexture: Record<number, Point[]> = {};
-    for (let row = 0; row < this.grid.length; row++) {
-      for (let col = 0; col < this.grid[row].length; col++) {
-        const cell = this.grid[row][col];
-        if (!cell) {
-          continue;
+    const textures = await Promise.all(this.textures.map(Texture.fromUri));
+    const tileMesh = unwrap(scene!.registerMesh(PlaneMesh.withTextures(textures)));
+    for (let y = 0; y < this.grid.length; y++) {
+      const row = this.grid[y];
+      for (let x = 0; x < row.length; x++) {
+        const cell = row[x];
+        if (cell) {
+          const instanceId = unwrap(scene!.createMeshInstance(tileMesh));
+          const instance = unwrap(scene!.getMeshInstance<PlaneInstance>(tileMesh, instanceId));
+          const transform = GLM.mat4.create();
+          GLM.mat4.translate(transform, transform, GLM.vec3.fromValues(x, y, 0));
+          instance.transform = transform;
+          instance.texture = cell.texture;
+          instance.uv = GLM.vec4.fromValues(0, 0, 1, 1);
+
+          if (cell.decoration) {
+            const mesh = decorationMeshes[cell.decoration.index];
+            const decorationId = unwrap(scene!.createMeshInstance(mesh));
+            const decoration = unwrap(scene!.getMeshInstance<StaticModelInstance>(mesh, decorationId));
+            const decorationTransform = GLM.mat4.create();
+            GLM.mat4.translate(decorationTransform, decorationTransform, GLM.vec3.fromValues(x, y, 0));
+            GLM.mat4.rotateZ(decorationTransform, decorationTransform, cell.decoration.rotation);
+            GLM.mat4.rotateX(decorationTransform, decorationTransform, degToRad(90));
+            GLM.mat4.scale(decorationTransform, decorationTransform, GLM.vec3.fromValues(cell.decoration.scale, cell.decoration.scale, cell.decoration.scale))
+            decoration.transform = decorationTransform
+          }
         }
-
-        const texture = cell.texture;
-        if (texture === undefined || texture === null) {
-          continue;
-        }
-
-        const point = new Point(col, row);
-        if (cellsByTexture[texture] === undefined) {
-          cellsByTexture[texture] = [point];
-          continue;
-        }
-
-        cellsByTexture[texture].push(point);
       }
     }
 
-    // draw cells
-    const tile = renderer.getAndUseElement<Tile>(this.tileId);
-    tile.setCamera(camera);
-    for (const [textureIndex, coords] of Object.entries(cellsByTexture)) {
-      renderer.useTexture(this.textures[Number(textureIndex)]);
-      const buffer = tile.allocate(coords.length);
-      for (let i = 0; i < coords.length; i++) {
-        const offset = i * tile.instanceSize;
-        const model = GLM.mat4.create();
-        const coord = coords[i];
-        GLM.mat4.translate(model, model, GLM.vec3.fromValues(coord.x, coord.y, 0));
-        buffer.set(model, offset);
-        buffer.set(new Float32Array([1, 1, 1, 1]), offset + model.length);
-      }
-      tile.draw();
-    }
-
-    // draw decorations
-    for (let i = 0; i < this.decorations.length; i++) {
-      const key = this.decorations[i];
-      const elementId = this.decorationElementLookup[key];
-      const data = this.decorationDataLookup[key];
-      if (elementId === undefined || !data) {
-        continue;
-      }
-
-      const element = renderer.getAndUseElement<StaticModel>(elementId);
-      element.setCamera(camera);
-      const buffer = element.allocate(data.length);
-
-      for (let j = 0; j < data.length; j++) {
-        const offset = j * element.instanceSize;
-
-        const transform = GLM.mat4.create();
-        const { x, y, rotation, scale } = data[j];
-        const rounded = new Point(x, y).scale(0.5).round().scale(2);
-        GLM.mat4.translate(
-          transform,
-          transform,
-          GLM.vec3.fromValues(rounded.x + 0.5, rounded.y + 0.5, 0),
-        );
-        GLM.mat4.rotateZ(transform, transform, rotation);
-        GLM.mat4.rotateX(transform, transform, degToRad(90));
-        GLM.mat4.scale(transform, transform, GLM.vec3.fromValues(2 * scale, 2 * scale, 2 * scale));
-
-        buffer.set(transform, offset);
-      }
-
-      element.draw();
-    }
+    return {meshIds: [tileMesh, ...decorationMeshes]};
   }
 }

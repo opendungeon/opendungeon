@@ -1,12 +1,11 @@
-import type { ElementConstructor } from "../denseslotmap";
 import type { TextureV3 } from "../texture";
+import type { Rig } from "./rig";
 import type { InstanceLayout, VertexLayout } from "./shader";
-
-export type MeshInstanceConstructor<M extends Mesh> = ElementConstructor<MeshInstance<M>>;
-export type MeshInstance<M extends Mesh> = InstanceType<ReturnType<M["getInstanceConstructor"]>>;
+import type { Result } from "@opendungeon/result";
 
 export interface Mesh<I = unknown> {
   instanceByteLength: number;
+  defaultInstanceBuffer: Uint8Array<ArrayBuffer>;
   vertexShader: string;
   fragmentShader: string;
   vertexAttributes: ArrayBuffer;
@@ -15,6 +14,9 @@ export interface Mesh<I = unknown> {
   instanceLayout: InstanceLayout;
   textures: TextureV3[];
   additionalUniforms?: string[];
-
-  getInstanceConstructor(): ElementConstructor<I>;
+  rig?: Rig;
+  createInstanceFromBuffers(
+    instanceBuffer: Uint8Array<ArrayBuffer>,
+    paletteBuffer?: Float32Array<ArrayBuffer>,
+  ): Result<I, string>;
 }
