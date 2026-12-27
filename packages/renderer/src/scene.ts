@@ -1,4 +1,4 @@
-import type { Camera } from "./camera";
+import { OrthographicCamera, PerspectiveCamera, type Camera } from "./camera";
 import { MAX_INSTANCE_COUNT, MAX_DYNAMIC_INSTANCE_COUNT, MAX_MESH_COUNT } from "./consts";
 import { DenseSlotMap } from "./denseslotmap";
 import type { LightSource } from "./lightsource";
@@ -19,29 +19,48 @@ export type MeshInstanceGroup<M extends Mesh = Mesh> = {
 };
 
 export class Scene {
+  private gl: WebGL2RenderingContext;
   private meshGroups: (MeshInstanceGroup | undefined)[];
+  private _camera: Camera | undefined;
 
-  camera: Camera | undefined;
   lightSources: LightSource[];
 
+  /**
+   * Create a new scene on the given canvas.
+   *
+   * @param {HTMLCanvasElement} canvas
+   * @param {Float32Array} [backgroundColor=new Float32Array([0, 0, 0, 1])]
+   *
+   * @throws WebGL2 not supported by current environment.
+   */
   constructor(
-    private gl: WebGL2RenderingContext,
-    public backgroundColor: Float32Array,
+    private canvas: HTMLCanvasElement,
+    public backgroundColor: Float32Array = new Float32Array([0, 0, 0, 1]),
   ) {
     this.meshGroups = [];
     this.lightSources = [];
 
+    const gl = canvas.getContext("webgl2", { antialias: true });
+    if (!gl) {
+      throw new Error("WebGL2 not supported by current environment.");
+    }
+
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
+    this.gl = gl;
   }
 
-  get cameraLookingAt(): { x: number; y: number } | undefined {
-    if (!this.camera) {
+  get camera(): Camera | undefined {
+    return this._camera;
+  }
+
+  get lookingAt(): { x: number; y: number } | undefined {
+    if (!this._camera) {
       return undefined;
     }
 
     const cameraWorld = GLM.mat4.create();
-    GLM.mat4.invert(cameraWorld, this.camera.view);
+    GLM.mat4.invert(cameraWorld, this._camera.view);
 
     const cameraTranslation = GLM.vec3.create();
     GLM.mat4.getTranslation(cameraTranslation, cameraWorld);
@@ -53,8 +72,18 @@ export class Scene {
     return this.getRayWorldIntersect(cameraTranslation, forward);
   }
 
+  usePerspectiveCamera() {
+    const aspectRatio = this.canvas.width / this.canvas.height;
+    this._camera = new PerspectiveCamera(aspectRatio);
+  }
+
+  useOrthographicCamera() {
+    const aspectRatio = this.canvas.width / this.canvas.height;
+    this._camera = new OrthographicCamera(aspectRatio);
+  }
+
   clear() {
-    this.camera = undefined;
+    this._camera = undefined;
     this.lightSources = [];
 
     for (const group of this.meshGroups.values()) {
@@ -66,7 +95,7 @@ export class Scene {
   }
 
   draw() {
-    if (!this.camera) {
+    if (!this._camera) {
       console.warn("Draw issued with no camera set.");
       return;
     }
@@ -91,7 +120,7 @@ export class Scene {
       }
 
       // set camera
-      group.shader.setCamera(this.gl, this.camera);
+      group.shader.setCamera(this.gl, this._camera);
 
       // TODO: set light sources
 
@@ -231,7 +260,7 @@ export class Scene {
     x: number;
     y: number;
   }): Result<{ x: number; y: number }, string> {
-    if (!this.camera) {
+    if (!this._camera) {
       return error("Camera required to convert coordinates.");
     }
 
@@ -241,7 +270,7 @@ export class Scene {
 
     // get the inverse of the camera transform (view-projection)
     const viewProjection = GLM.mat4.create();
-    GLM.mat4.multiply(viewProjection, this.camera.projection, this.camera.view);
+    GLM.mat4.multiply(viewProjection, this._camera.projection, this._camera.view);
     const inverseViewProjection = GLM.mat4.create();
     GLM.mat4.invert(inverseViewProjection, viewProjection);
 
@@ -279,12 +308,12 @@ export class Scene {
   }
 
   worldCoordToCanvasCoord(x: number, y: number, z = 0): Result<{ x: number; y: number }, string> {
-    if (!this.camera) {
+    if (!this._camera) {
       return error("Camera required to convert coordinates.");
     }
 
     const viewProjection = GLM.mat4.create();
-    GLM.mat4.multiply(viewProjection, this.camera.projection, this.camera.view);
+    GLM.mat4.multiply(viewProjection, this._camera.projection, this._camera.view);
 
     // world -> clip space
     const clip = GLM.vec4.fromValues(x, y, z, 1.0);
