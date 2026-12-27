@@ -65,12 +65,7 @@
       throw new Error("Missing canvas element.");
     }
 
-    const ctx = canvas.getContext("webgl2");
-    if (!ctx) {
-      throw new Error("WebGL2 not supported by this browser.");
-    }
-
-    scene = new Scene(ctx, new Float32Array([0, 0, 0, 1]));
+    scene = new Scene(canvas, new Float32Array([0, 0, 0, 1]));
     loop();
 
     return () => {

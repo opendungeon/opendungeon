@@ -1,9 +1,7 @@
 <script lang="ts">
   import {
-    Color,
     DynamicModelInstance,
     DynamicModelMesh,
-    PerspectiveCamera,
     PlaneInstance,
     PlaneMesh,
     Scene,
@@ -29,17 +27,9 @@
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 
-    const gl = canvas.getContext("webgl2");
-    if (!gl) {
-      console.error("webgl2 unsupported");
-      return;
-    }
-
-    const camera = new PerspectiveCamera(canvas.width / canvas.height);
-    camera.zoom = 4;
-
-    scene = new Scene(gl, new Color(0, 0, 0, 1));
-    scene.camera = camera;
+    scene = new Scene(canvas, new Float32Array([0, 0, 0, 1]));
+    scene.usePerspectiveCamera();
+    scene.camera!.zoom = 4;
 
     drawScene();
   });
