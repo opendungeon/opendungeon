@@ -104,7 +104,7 @@
     const dynamic = unwrap(await DynamicModelMesh.fromGLTF("/human.male.gltf"));
     const humanMesh = expect(scene.registerMesh(dynamic), "Failed to register human mesh.");
     const humanId = expect(scene.createMeshInstance(humanMesh), "Failed to create human instance.");
-    const human = unwrap(scene.getMeshInstance<DynamicModelInstance>(humanMesh, humanId));
+    unwrap(scene.getMeshInstance<DynamicModelInstance>(humanMesh, humanId));
 
     scene.draw();
   }

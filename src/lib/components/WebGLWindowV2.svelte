@@ -13,7 +13,6 @@
   type Props = {
     scene?: Scene;
     startTime?: number;
-    draw: (time: number) => void;
     tick?: (time: number, dt: number) => void;
     ondbltap?: (event: KeyboardEvent) => void;
     onkeydown?: (event: KeyboardEvent) => void;
@@ -40,7 +39,6 @@
   let {
     scene = $bindable(),
     startTime = Date.now() - performance.now(),
-    draw,
     tick,
     ondbltap,
     onkeydown,

@@ -65,6 +65,7 @@ type NodeTransform =
   | { type: "rigid"; transform: GLM.mat4; slot: number }
   | { type: "skinned"; transform: GLM.mat4; jointOffset: number };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DropFirst<T extends readonly unknown[]> = T extends readonly [any, ...infer Rest] ? Rest : [];
 
 export class GLTFLoader {
@@ -566,7 +567,7 @@ export class GLTFLoader {
             return new Uint16Array([0, 0, 0, 0]);
           case "rigid":
             return new Uint16Array([transform.slot, 0, 0, 0]);
-          case "skinned":
+          case "skinned": {
             const vec = Array.from(
               jointBuffer!.componentType === GLTFComponentType.UnsignedByte
                 ? new Uint8Array(
@@ -584,6 +585,7 @@ export class GLTFLoader {
               throw new Error("Joint component exceeds the maximum short int value (65536)");
             }
             return new Uint16Array(vec);
+          }
         }
       })();
 
