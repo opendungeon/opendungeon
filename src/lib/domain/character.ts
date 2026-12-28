@@ -188,6 +188,10 @@ export class Character {
   addFeature(feature: Feature) {
     this._features.push(feature);
   }
+
+  hasAvailableSpellSlot(level: SpellLevel): boolean {
+    return this._currentStats.spellSlots[level].currentSlots > 0
+  }
 }
 
 export interface CharacterRepository {

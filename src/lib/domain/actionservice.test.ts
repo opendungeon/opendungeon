@@ -41,16 +41,15 @@ describe.concurrent("ActionService", () => {
     };
 
     const target: Target = {
-      type: "space",
-      origin: { x: 0, y: 1 },
+      type: "path",
+      distance: 1,
+      path: [character.coord, { x: 0, y: 1 }],
     };
-
-    const path = level.shortestPath(character.coord, target.origin);
 
     const result = ActionService.performAction(campaign, level, character, action, target);
     expect(result.ok).toBe(true);
 
-    expect(campaign.turnOrder.turns[0].usedResources.movement).toBe(path.distance);
+    expect(campaign.turnOrder.turns[0].usedResources.movement).toBe(1);
   });
 
   test("performAction attacks and consumes relevant resources", () => {

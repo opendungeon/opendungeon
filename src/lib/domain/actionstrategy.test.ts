@@ -124,8 +124,9 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     const moveTarget: Target = {
-      type: "space",
-      origin: { x: 0, y: 1 },
+      type: "path",
+      path: [character.coord, { x: 0, y: 1 }],
+      distance: 1,
     };
 
     const received = ActionStrategy.validateAction(

@@ -3,7 +3,14 @@ import { ActionStrategy } from "#lib/domain/actionstrategy.ts";
 import type { Campaign } from "#lib/domain/campaign.ts";
 import { Character } from "#lib/domain/character.ts";
 import { Level } from "#lib/domain/level.ts";
-import type { Action, AttackAction, EntityType, Target } from "./action";
+import type {
+  Action,
+  AttackAction,
+  CreatureTarget,
+  EntityType,
+  PathTarget,
+  Target,
+} from "./action";
 import { error, ok, unwrap, type Result } from "@opendungeon/result";
 
 export class ActionService {
@@ -27,39 +34,14 @@ export class ActionService {
 
     switch (action.type) {
       case "move": {
-        if (target.type !== "space") {
-          return error("Invalid target.");
-        }
-
-        const from = character.coord;
-        const to = target.origin;
-        const { distance, path } = level.shortestPath(from, to);
-        if (path.length < 1) {
-          return error("No valid path.");
-        }
-
-        const destination = path.at(-1)!;
-        character.coord = destination;
-
-        if (turn) {
-          turn.usedResources.movement += distance;
+        // only consume movement when a path must be traversed
+        if (turn && target.type === "path") {
+          turn.usedResources.movement += target.distance;
         }
 
         break;
       }
       case "attack": {
-        // only one creature can be attacked at a time
-        const targetQuantity = action.destination.quantity
-          ? unwrap(DiceRoller.fromExpression(action.destination.quantity).evaluate())
-          : undefined;
-        if (
-          target.type !== "creature" ||
-          target.targets.length !== 1 ||
-          targetQuantity?.total !== target.targets.length
-        ) {
-          return error("Invalid target.");
-        }
-
         if (turn) {
           switch (action.cost) {
             case "action": {
@@ -87,7 +69,7 @@ export class ActionService {
               ),
             ).evaluate(),
           );
-          const armorClass = target.targets[0].currentStats.armorClass;
+          const armorClass = (target as CreatureTarget).targets[0].currentStats.armorClass;
           if (attackResult.total >= armorClass) {
             (action as AttackAction).damages.forEach(({ type, quantity }) => {
               // calculate damage
@@ -106,15 +88,17 @@ export class ActionService {
               const damage = unwrap(DiceRoller.fromExpression(damageRoll).evaluate());
 
               // get damage taken multiplier
-              const damageMultiplier = target.targets[0].currentStats.damageTakenMultipliers[type];
+              const damageMultiplier = (target as CreatureTarget).targets[0].currentStats
+                .damageTakenMultipliers[type];
 
               // apply damage to hit points
               const resultingHitpoints = Math.max(
                 0,
-                target.targets[0].currentStats["currentHitPoints"] -
+                (target as CreatureTarget).targets[0].currentStats["currentHitPoints"] -
                   Math.floor(damage.total * damageMultiplier),
               );
-              target.targets[0].currentStats["currentHitPoints"] = resultingHitpoints;
+              (target as CreatureTarget).targets[0].currentStats["currentHitPoints"] =
+                resultingHitpoints;
               // todo: trigger effects, apply effects, etc
             });
           }

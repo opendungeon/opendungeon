@@ -62,6 +62,14 @@ export class Level {
     this._cells = cells;
   }
 
+  getCell(x: number, y: number): Cell | undefined {
+    return this._cells[y]?.[x];
+  }
+
+  checkPathInvalid(path: { x: number; y: number }[]): boolean {
+    return path.some(({ x, y }) => !this.getCell(x, y));
+  }
+
   shortestPath(
     from: { x: number; y: number },
     to: { x: number; y: number },

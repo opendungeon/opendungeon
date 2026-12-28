@@ -15,7 +15,16 @@ export type SpaceTarget = {
   shape?: Shape;
 };
 
-export type Target = CreatureTarget | SpaceTarget;
+export type PathTarget = {
+  type: "path";
+  path: {
+    x: number;
+    y: number;
+  }[];
+  distance: number;
+};
+
+export type Target = CreatureTarget | SpaceTarget | PathTarget;
 
 export type ActionType = "attack" | "dash" | "magic" | "move";
 
@@ -45,11 +54,12 @@ export type MagicAction = BaseAction & {
 
 export type MoveAction = BaseAction & {
   type: "move";
+  instantMovement?: boolean;
 };
 
 export type Action = AttackAction | DashAction | MagicAction | MoveAction;
 
-type ActionCost = "action" | "bonusAction";
+export type ActionCost = "action" | "bonusAction" | "reaction" | "legendaryAction";
 
 export type EntityType = "self" | "creature" | "object";
 
