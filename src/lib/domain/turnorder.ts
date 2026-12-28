@@ -90,4 +90,14 @@ export class TurnOrder {
         ? 0
         : this._turns.findIndex(({ characterId }) => !passedCharacters[characterId]);
   }
+
+  checkCharacter(characterId: string): { exists: boolean; isActiveTurn: boolean } {
+    const exists = this.turns.some((turn) => turn.characterId === characterId);
+    const isActiveTurn = this.activeTurn?.characterId === characterId;
+
+    return {
+      exists,
+      isActiveTurn,
+    };
+  }
 }

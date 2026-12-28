@@ -156,4 +156,40 @@ describe.concurrent("TurnOrder", () => {
     expect(turnOrder.activeTurn).not.toBeNull();
     expect(turnOrder.activeTurn!.characterId).toBe("character3");
   });
+
+  test("checkCharacter reports a character doesn't exist", () => {
+    const turnOrder = new TurnOrder();
+
+    const { exists, isActiveTurn } = turnOrder.checkCharacter("id");
+    expect(exists).toBe(false);
+    expect(isActiveTurn).toBe(false);
+  });
+
+  test("checkCharacter reports a character exists but isn't their turn", () => {
+    const characters = [
+      createCharacter("character1", STATS, { ...STATS, initiativeModifier: 100 }),
+      createCharacter("character2", STATS, { ...STATS, initiativeModifier: 50 }),
+    ];
+
+    const turnOrder = new TurnOrder();
+    turnOrder.addCharacters(characters);
+
+    const { exists, isActiveTurn } = turnOrder.checkCharacter("character2");
+    expect(exists).toBe(true);
+    expect(isActiveTurn).toBe(false);
+  });
+
+  test("checkCharacter reports a character exists and is their turn", () => {
+    const characters = [
+      createCharacter("character1", STATS, { ...STATS, initiativeModifier: 100 }),
+      createCharacter("character2", STATS, { ...STATS, initiativeModifier: 50 }),
+    ];
+
+    const turnOrder = new TurnOrder();
+    turnOrder.addCharacters(characters);
+
+    const { exists, isActiveTurn } = turnOrder.checkCharacter("character1");
+    expect(exists).toBe(true);
+    expect(isActiveTurn).toBe(true);
+  });
 });

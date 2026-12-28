@@ -3,7 +3,6 @@ import { Character } from "#lib/domain/character.ts";
 import type { Turn } from "#lib/domain/turnorder.ts";
 import type { Action, Target } from "./action";
 import type { Level } from "./level";
-import { unwrap } from "@opendungeon/result";
 
 export class ActionStrategy {
   static validateAction(
@@ -13,11 +12,7 @@ export class ActionStrategy {
     action: Action,
     target: Target,
   ): { allowed: boolean; turn?: Turn } {
-    // put a method on a Campaign or TurnOrder that does this check and returns both if the character is in the turn order and if they are the active turn.
-    // TurnOrder.checkForCharacter or something
-    const isInTurnOrder = campaign.turnOrder.turns.some(
-      ({ characterId }) => characterId === character.id,
-    );
+    const isInTurnOrder = campaign.turnOrder.checkCharacter(character.id).exists;
     if (!isInTurnOrder) {
       // add methods to the ActionSpecification for these checks
       // specification.isCastingLeveledSpell(action)
@@ -33,9 +28,9 @@ export class ActionStrategy {
       };
     }
 
+    const isCharactersTurn = campaign.turnOrder.checkCharacter(character.id).isActiveTurn;
     const activeTurn = campaign.turnOrder.activeTurn;
-    const isCharactersTurn = activeTurn?.characterId === character.id;
-    if (!isCharactersTurn) {
+    if (!isCharactersTurn || !activeTurn) {
       return {
         allowed: false,
       };
