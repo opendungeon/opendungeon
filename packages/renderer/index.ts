@@ -10,6 +10,7 @@ import {
   VEC4_FLOAT_SIZE,
 } from "./src/consts";
 import { type BatchRenderElement, BaseRenderElement, type RenderElement } from "./src/element";
+import { DynamicModelInstance, DynamicModelMesh } from "./src/mesh/model/dynamic";
 import { StaticModelInstance, StaticModelMesh } from "./src/mesh/model/static";
 import { PlaneInstance, PlaneMesh } from "./src/mesh/plane";
 import DynamicModel from "./src/model/dynamic";
@@ -35,6 +36,8 @@ export {
   BaseRenderElement,
   Color,
   DynamicModel,
+  DynamicModelInstance,
+  DynamicModelMesh,
   ModelInstance,
   OrthographicCamera,
   PerspectiveCamera,

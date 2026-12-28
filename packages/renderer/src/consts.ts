@@ -13,3 +13,9 @@ export const UNSIGNED_SHORT_BYTE_SIZE = 2;
 export const FLOAT_BYTE_SIZE = 4;
 export const INT_BYTE_SIZE = 4;
 export const UNSIGNED_INT_BYTE_SIZE = 4;
+
+export const MAX_MESH_COUNT = 100;
+export const MAX_INSTANCE_COUNT = 10_000;
+export const MAX_DYNAMIC_INSTANCE_COUNT = 500;
+
+export const SAMPLER_SIZE = 1024;
