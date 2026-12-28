@@ -87,7 +87,7 @@ export class ActionService {
               ),
             ).evaluate(),
           );
-          const armorClass = unwrap(target.targets[0].getStat(["armorClass"]));
+          const armorClass = target.targets[0].currentStats.armorClass;
           if (attackResult.total >= armorClass) {
             (action as AttackAction).damages.forEach(({ type, quantity }) => {
               // calculate damage
@@ -106,11 +106,7 @@ export class ActionService {
               const damage = unwrap(DiceRoller.fromExpression(damageRoll).evaluate());
 
               // get damage taken multiplier
-              const damageMultiplierResult = target.targets[0].getStat([
-                "damageTakenMultipliers",
-                type,
-              ]);
-              const damageMultiplier = damageMultiplierResult.ok ? damageMultiplierResult.value : 1;
+              const damageMultiplier = target.targets[0].currentStats.damageTakenMultipliers[type];
 
               // apply damage to hit points
               const resultingHitpoints = Math.max(
@@ -136,7 +132,7 @@ export class ActionService {
         }
 
         if (turn) {
-          if (action.spellLevel !== undefined && action.spellLevel > 0) {
+          if (action.spellLevel !== undefined) {
             turn.usedResources.leveledSpellCasts += 1;
           }
 

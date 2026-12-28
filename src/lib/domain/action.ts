@@ -1,6 +1,6 @@
 import type { Expression } from "#lib/diceroller.ts";
 import type { Coord } from "#lib/point.ts";
-import type { Character } from "./character";
+import type { Character, SpellLevel } from "./character";
 import type { Damage } from "./damage";
 import type { Effect } from "./effect";
 
@@ -40,7 +40,7 @@ export type DashAction = BaseAction & {
 export type MagicAction = BaseAction & {
   type: "magic";
   destination: ActionDestination;
-  spellLevel?: number;
+  spellLevel?: SpellLevel;
 };
 
 export type MoveAction = BaseAction & {

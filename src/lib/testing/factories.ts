@@ -10,8 +10,16 @@ export const STATS: Stats = {
   temporaryHitPoints: 0,
   initiativeModifier: 0,
   armorClass: 10,
-  movementSpeed: 30,
-  maxAttacks: 1,
+  walkingSpeed: 30,
+  turnResources: {
+    movement: 30,
+    actions: 1,
+    bonusActions: 1,
+    reactions: 1,
+    legendaryActions: 0,
+    leveledSpellCasts: 0,
+    attacks: 1,
+  },
   abilityScores: {
     strength: {
       value: 10,
@@ -38,8 +46,59 @@ export const STATS: Stats = {
       modifier: 0,
     },
   },
-  spellSlots: {},
-  damageTakenMultipliers: {},
+  spellSlots: {
+    1: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+    2: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+    3: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+    4: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+    5: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+    6: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+    7: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+    8: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+    9: {
+      currentSlots: 0,
+      slotMaximum: 0,
+    },
+  },
+  damageTakenMultipliers: {
+    acid: 1,
+    bludgeoning: 1,
+    cold: 1,
+    fire: 1,
+    force: 1,
+    lightning: 1,
+    necrotic: 1,
+    piercing: 1,
+    poison: 1,
+    psychic: 1,
+    radiant: 1,
+    slashing: 1,
+    thunder: 1,
+  },
 };
 
 export const CELLS: Cell[][] = [

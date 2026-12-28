@@ -1,7 +1,7 @@
 import type { Character } from "#lib/domain/character.ts";
 import { unwrap } from "@opendungeon/result";
 
-type TurnResources = {
+export type TurnResources = {
   movement: number;
   actions: number;
   bonusActions: number;
@@ -53,7 +53,7 @@ export class TurnOrder {
     const activeTurnCharacterId = this._turns.at(this.activeTurnIndex)?.characterId ?? null;
 
     const newTurns = characters.map((character) => {
-      const modifier = unwrap(character.getStat(["initiativeModifier"]));
+      const modifier = character.currentStats.initiativeModifier;
       const initiative = Math.ceil(Math.random() * 20) + modifier;
 
       return {

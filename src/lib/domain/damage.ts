@@ -1,19 +1,19 @@
 import type { Expression } from "#lib/diceroller.ts";
 
-type DamageType =
-  | "bludgeoning"
-  | "piercing"
-  | "slashing"
-  | "fire"
-  | "cold"
-  | "lightning"
-  | "thunder"
+export type DamageType =
   | "acid"
+  | "bludgeoning"
+  | "cold"
+  | "fire"
+  | "force"
+  | "lightning"
+  | "necrotic"
+  | "piercing"
   | "poison"
   | "psychic"
-  | "force"
-  | "necrotic"
-  | "radiant";
+  | "radiant"
+  | "slashing"
+  | "thunder";
 
 export type Damage = {
   type: DamageType;

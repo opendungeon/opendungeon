@@ -13,13 +13,17 @@ export class ActionStrategy {
     action: Action,
     target: Target,
   ): { allowed: boolean; turn?: Turn } {
+    // put a method on a Campaign or TurnOrder that does this check and returns both if the character is in the turn order and if they are the active turn.
+    // TurnOrder.checkForCharacter or something
     const isInTurnOrder = campaign.turnOrder.turns.some(
       ({ characterId }) => characterId === character.id,
     );
     if (!isInTurnOrder) {
+      // add methods to the ActionSpecification for these checks
+      // specification.isCastingLeveledSpell(action)
       if (action.type === "magic" && action.spellLevel !== undefined && action.spellLevel > 0) {
-        const result = character.getStat(["spellSlots", action.spellLevel, "currentSlots"]);
-        const hasAvailableSpellSlot = result.ok && result.value > 0;
+        const hasAvailableSpellSlot =
+          character.currentStats.spellSlots[action.spellLevel].currentSlots > 0;
         return {
           allowed: hasAvailableSpellSlot,
         };
@@ -39,6 +43,8 @@ export class ActionStrategy {
 
     let hasSufficientResources = false;
     switch (action.type) {
+      // add methods to the ActionSpecification for these checks
+      // specification.validateTarget(action)
       case "move": {
         if (target.type !== "space") {
           return {
@@ -59,7 +65,7 @@ export class ActionStrategy {
 
         hasSufficientResources =
           activeTurn.usedResources.movement + distance <=
-          unwrap(character.getStat(["movementSpeed"]));
+          character.currentStats.turnResources.movement;
 
         return {
           allowed: hasSufficientResources,
@@ -67,16 +73,19 @@ export class ActionStrategy {
         };
       }
       case "magic": {
-        if (action.spellLevel !== undefined && action.spellLevel > 0) {
-          const result = character.getStat(["spellSlots", action.spellLevel, "currentSlots"]);
-          const hasAvailableSpellSlot = result.ok && result.value > 0;
+        if (action.spellLevel) {
+          const hasAvailableSpellSlot =
+            character.currentStats.spellSlots[action.spellLevel].currentSlots > 0;
           switch (action.cost) {
             case "action": {
-              hasSufficientResources = activeTurn.usedResources.actions === 0;
+              hasSufficientResources =
+                activeTurn.usedResources.actions < character.currentStats.turnResources.actions;
               break;
             }
             case "bonusAction": {
-              hasSufficientResources = activeTurn.usedResources.bonusActions === 1;
+              hasSufficientResources =
+                activeTurn.usedResources.bonusActions <
+                character.currentStats.turnResources.bonusActions;
               break;
             }
             default:
@@ -92,11 +101,14 @@ export class ActionStrategy {
       case "attack": {
         switch (action.cost) {
           case "action": {
+            // turn order specification method?
+            // specification.canUseAttackAction
+            // true if hasn't used an action yet or has used an action to attack already, but not more than the maximum.
             hasSufficientResources =
               activeTurn.usedResources.actions === 0 ||
               (activeTurn.usedResources.actions === 1 &&
                 activeTurn.usedResources.attacks > 0 &&
-                activeTurn.usedResources.attacks < unwrap(character.getStat(["maxAttacks"])));
+                activeTurn.usedResources.attacks < character.currentStats.turnResources.attacks);
             break;
           }
           case "bonusAction": {

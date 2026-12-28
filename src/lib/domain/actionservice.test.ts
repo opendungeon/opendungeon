@@ -56,7 +56,7 @@ describe.concurrent("ActionService", () => {
   test("performAction attacks and consumes relevant resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(STATS);
-    currentStats.maxAttacks = 2;
+    currentStats.turnResources.attacks = 2;
     const character = createCharacter("characterId", baseStats, currentStats);
     const character2 = createCharacter("characterId2", baseStats, currentStats);
     const level = createLevel("id", "name", CELLS);
@@ -68,7 +68,9 @@ describe.concurrent("ActionService", () => {
       cost: "action",
       attackModifier: 3,
       guaranteedCrit: true,
-      damages: [{ type: "bludgeoning", quantity: { type: ExpressionType.Dice, count: 1, sides: 8 } }],
+      damages: [
+        { type: "bludgeoning", quantity: { type: ExpressionType.Dice, count: 1, sides: 8 } },
+      ],
       destination: {
         entityTypes: ["creature"],
         range: 2,
@@ -135,7 +137,7 @@ describe.concurrent("ActionService", () => {
 
     // attack too many
     result = ActionService.performAction(campaign, level, character, action, multiTarget);
-    expect(result.ok).toBe(false)
+    expect(result.ok).toBe(false);
   });
 
   test("performAction performs a magic action and consumes relevant resources", () => {
