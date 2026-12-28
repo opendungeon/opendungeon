@@ -488,8 +488,6 @@
 
     renderer.clear();
 
-    level.draw(renderer, camera);
-
     // draw pings
     const pingValues = Object.values(pings);
     if (pingValues.length >= 1) {

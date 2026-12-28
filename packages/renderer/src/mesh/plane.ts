@@ -6,9 +6,9 @@ import {
   VEC3_FLOAT_SIZE,
   VEC4_FLOAT_SIZE,
 } from "../consts";
-import type { ElementConstructor } from "../denseslotmap";
 import type { TextureV3 } from "../texture";
 import { type InstanceLayout, type VertexLayout } from "./shader";
+import { ok, type Result } from "@opendungeon/result";
 import * as GLM from "gl-matrix";
 
 export class PlaneInstance {
@@ -32,6 +32,34 @@ export class PlaneInstance {
     return FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE + VEC4_FLOAT_SIZE) + INT_BYTE_SIZE;
   }
 
+  static get defaultBuffer(): Uint8Array<ArrayBuffer> {
+    const buffer = new Uint8Array(this.byteLength);
+    const floats = new Float32Array(
+      buffer.buffer,
+      buffer.byteOffset,
+      MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE + VEC4_FLOAT_SIZE,
+    );
+    const ints = new Int32Array(
+      buffer.buffer,
+      buffer.byteOffset + FLOAT_BYTE_SIZE * (MAT4_FLOAT_SIZE + VEC4_FLOAT_SIZE + VEC4_FLOAT_SIZE),
+      1,
+    );
+
+    const defaultTransform = GLM.mat4.create();
+    floats.set(defaultTransform);
+
+    const defaultColor = GLM.vec4.fromValues(1, 1, 1, 1);
+    floats.set(defaultColor, defaultTransform.length);
+
+    const defaultUV = GLM.vec4.fromValues(0, 0, 1, 1);
+    floats.set(defaultUV, defaultTransform.length + defaultColor.length);
+
+    const defaultTexture = -1;
+    ints.set([defaultTexture]);
+
+    return buffer;
+  }
+
   set transform(transform: GLM.mat4) {
     this.floats.set(transform, 0);
   }
@@ -52,8 +80,7 @@ export class PlaneInstance {
 export class PlaneMesh implements Mesh<PlaneInstance> {
   readonly instanceByteLength = PlaneInstance.byteLength;
 
-  readonly vertexShader = `#version 300 es
-
+  readonly vertexShader = `
   in vec3 a_vertex_position;
 
   in mat4 a_model;
@@ -70,16 +97,15 @@ export class PlaneMesh implements Mesh<PlaneInstance> {
 
   void main() {
     gl_Position = u_projection * u_view * a_model * vec4(a_vertex_position.xyz, 1.0);
-    v_color = a_color;
 
+    v_color = a_color;
     vec2 corner = a_vertex_position.xy + 0.5; // 0..1; use vec2(corner.x, 1.0 - corner.y) if the image is upside down
     v_tex_coord = a_uv.xy + corner * a_uv.zw;
     v_selected_texture = a_selected_texture;
   }
   `;
 
-  readonly fragmentShader = `#version 300 es
-
+  readonly fragmentShader = `
   precision mediump float;
   precision mediump sampler2DArray;
 
@@ -164,7 +190,13 @@ export class PlaneMesh implements Mesh<PlaneInstance> {
     return new PlaneMesh(textures);
   }
 
-  getInstanceConstructor(): ElementConstructor<PlaneInstance> {
-    return PlaneInstance;
+  get defaultInstanceBuffer(): Uint8Array<ArrayBuffer> {
+    return PlaneInstance.defaultBuffer;
+  }
+
+  createInstanceFromBuffers(
+    instanceBuffer: Uint8Array<ArrayBuffer>,
+  ): Result<PlaneInstance, string> {
+    return ok(new PlaneInstance(instanceBuffer.buffer, instanceBuffer.byteOffset));
   }
 }
