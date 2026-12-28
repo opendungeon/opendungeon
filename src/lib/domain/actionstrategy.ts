@@ -12,11 +12,19 @@ export class ActionStrategy {
     action: Action,
     target: Target,
   ): { allowed: boolean; turn?: Turn } {
-    const isInTurnOrder = campaign.turnOrder.checkCharacter(character.id).exists;
-    if (!isInTurnOrder) {
-      // add methods to the ActionSpecification for these checks
+    const activeTurn = campaign.turnOrder.activeTurn;
+    if (!activeTurn) {
+      return {
+        allowed: false,
+      };
+    }
+
+    const characterInTurnOrder = campaign.turnOrder.checkCharacter(character.id).exists;
+    if (!characterInTurnOrder) {
+      // todo: add methods to the ActionSpecification for these checks
       // specification.isCastingLeveledSpell(action)
-      if (action.type === "magic" && action.spellLevel !== undefined && action.spellLevel > 0) {
+      if (action.type === "magic" && action.spellLevel !== undefined) {
+        // add specification.hasAvailableSpellSlot(spellLevel)
         const hasAvailableSpellSlot =
           character.currentStats.spellSlots[action.spellLevel].currentSlots > 0;
         return {
@@ -29,8 +37,8 @@ export class ActionStrategy {
     }
 
     const isCharactersTurn = campaign.turnOrder.checkCharacter(character.id).isActiveTurn;
-    const activeTurn = campaign.turnOrder.activeTurn;
-    if (!isCharactersTurn || !activeTurn) {
+    if (!isCharactersTurn) {
+      // todo: Reaction validation
       return {
         allowed: false,
       };
@@ -38,7 +46,7 @@ export class ActionStrategy {
 
     let hasSufficientResources = false;
     switch (action.type) {
-      // add methods to the ActionSpecification for these checks
+      // todo: add methods to the ActionSpecification for some of these checks
       // specification.validateTarget(action)
       case "move": {
         if (target.type !== "space") {
@@ -96,7 +104,7 @@ export class ActionStrategy {
       case "attack": {
         switch (action.cost) {
           case "action": {
-            // turn order specification method?
+            // todo: turn order specification method
             // specification.canUseAttackAction
             // true if hasn't used an action yet or has used an action to attack already, but not more than the maximum.
             hasSufficientResources =

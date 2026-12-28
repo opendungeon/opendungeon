@@ -78,7 +78,7 @@ export class ActionService {
           }
 
           // attack the target and apply damage (WIP)
-          // todo: move to its own service to simplify this code and for testing purposes
+          // todo: encapsulate this code for simplicity and testing
           const modifier = action.attackModifier;
           const attackResult = unwrap(
             unwrap(
