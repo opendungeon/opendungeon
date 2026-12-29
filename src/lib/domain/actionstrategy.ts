@@ -1,7 +1,7 @@
 import type { Campaign } from "#lib/domain/campaign.ts";
 import { Character } from "#lib/domain/character.ts";
 import type { Turn } from "#lib/domain/turnorder.ts";
-import type { Action, MagicAction, PathTarget, Target } from "./action";
+import type { Action, PathTarget, Target } from "./action";
 import { ActionSpecification } from "./actionspecification";
 import type { Level } from "./level";
 import { TurnSpecification } from "./turnspecification";
@@ -12,7 +12,7 @@ export class ActionStrategy {
     level: Level,
     character: Character,
     action: Action,
-    target: Target,
+    target?: Target,
   ): { allowed: boolean; turn?: Turn } {
     const characterInTurnOrder = campaign.turnOrder.checkCharacter(character.id).exists;
     if (!characterInTurnOrder) {
@@ -28,8 +28,9 @@ export class ActionStrategy {
     }
 
     const isCharactersTurn = campaign.turnOrder.checkCharacter(character.id).isActiveTurn;
-    if (!isCharactersTurn) {
-      // todo: Reaction validation
+    const actionCanBeUsedOutOfTurn =
+      action.cost === "reaction" || action.cost === "legendaryAction";
+    if (!isCharactersTurn && !actionCanBeUsedOutOfTurn) {
       return {
         allowed: false,
       };
@@ -37,11 +38,13 @@ export class ActionStrategy {
 
     const activeTurn = campaign.turnOrder.activeTurn!;
 
-    let hasSufficientResources = false;
-    let hasValidTarget = false;
+    let hasSufficientResources: boolean;
+    let hasValidTarget: boolean;
     switch (action.type) {
       case "move": {
-        hasValidTarget = ActionSpecification.moveActionHasValidTarget(action, target, level);
+        hasValidTarget =
+          target !== undefined &&
+          ActionSpecification.moveActionHasValidTarget(action, target, level);
 
         const movementSpent = activeTurn.usedResources.movement + (target as PathTarget).distance;
         hasSufficientResources = movementSpent <= character.currentStats.turnResources.movement;
@@ -49,12 +52,14 @@ export class ActionStrategy {
         break;
       }
       case "magic": {
-        hasValidTarget = ActionSpecification.magicActionHasValidTarget(action, target);
+        hasValidTarget =
+          target !== undefined && ActionSpecification.magicActionHasValidTarget(action, target);
 
         hasSufficientResources = TurnSpecification.canUseMagicAction(
           activeTurn,
           character,
           action.cost,
+          action.spellLevel,
         );
 
         if (action.spellLevel) {
@@ -66,7 +71,8 @@ export class ActionStrategy {
         break;
       }
       case "attack": {
-        hasValidTarget = ActionSpecification.attackActionHasValidTarget(action, target);
+        hasValidTarget =
+          target !== undefined && ActionSpecification.attackActionHasValidTarget(action, target);
 
         switch (action.cost) {
           case "action": {
@@ -74,13 +80,40 @@ export class ActionStrategy {
             break;
           }
           case "bonusAction": {
-            hasSufficientResources = activeTurn.usedResources.bonusActions === 0;
+            hasSufficientResources = TurnSpecification.hasResourceAvailable(
+              activeTurn,
+              character,
+              "bonusActions",
+            );
+            break;
+          }
+          case "reaction": {
+            hasSufficientResources = TurnSpecification.hasResourceAvailable(
+              activeTurn,
+              character,
+              "reactions",
+            );
+            break;
+          }
+          case "legendaryAction": {
+            hasSufficientResources = TurnSpecification.hasResourceAvailable(
+              activeTurn,
+              character,
+              "legendaryActions",
+            );
             break;
           }
           default:
             hasSufficientResources = true;
             break;
         }
+
+        break;
+      }
+      case "dash": {
+        hasValidTarget = target === undefined;
+        hasSufficientResources = true;
+        break;
       }
       default: {
         hasSufficientResources = true;

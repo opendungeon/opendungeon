@@ -42,6 +42,7 @@ describe.concurrent("ActionStrategy", () => {
       currentSlots: 1,
       slotMaximum: 1,
     };
+    currentStats.turnResources.leveledSpellCasts = 1;
     const character = createCharacter("characterId", baseStats, currentStats);
     const character2 = createCharacter("characterId2", baseStats, currentStats);
     const level = createLevel("id", "name", CELLS);
@@ -199,8 +200,41 @@ describe.concurrent("ActionStrategy", () => {
       targets: [character2],
     };
 
-    let received = ActionStrategy.validateAction(campaign, level, character, magicAction, target);
+    const received = ActionStrategy.validateAction(campaign, level, character, magicAction, target);
     expect(received.allowed).toBe(false);
+  });
+
+  test("validateAction rejects magic action on invalid target", () => {
+    const baseStats = structuredClone(STATS);
+    const currentStats = structuredClone(STATS);
+    currentStats.spellSlots[1] = {
+      slotMaximum: 1,
+      currentSlots: 1,
+    };
+    const character = createCharacter("characterId", baseStats, currentStats);
+    const character2 = createCharacter("characterId2", baseStats, currentStats);
+    const level = createLevel("id", "name", CELLS);
+    const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
+    campaign.turnOrder.addCharacters([character]);
+
+    const action: Action = {
+      type: "magic",
+      spellLevel: 1,
+      cost: "action",
+      destination: {
+        entityTypes: ["creature"],
+        range: 48,
+        quantity: { type: ExpressionType.Literal, value: 1 },
+      },
+    };
+
+    const target: Target = {
+      type: "creature",
+      targets: [character, character2],
+    };
+
+    const result = ActionStrategy.validateAction(campaign, level, character, action, target);
+    expect(result.allowed).toBe(false);
   });
 
   test("validateAction rejects attack action with turn order and insiffucient resources", () => {
@@ -243,6 +277,45 @@ describe.concurrent("ActionStrategy", () => {
     campaign.turnOrder.activeTurn!.usedResources.bonusActions = 1;
     received = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
     expect(received.allowed).toBe(false);
+  });
+
+  test("validateAction rejects attack action on invalid target", () => {
+    const baseStats = structuredClone(STATS);
+    const currentStats = structuredClone(STATS);
+    const character = createCharacter("characterId", baseStats, currentStats);
+    const character2 = createCharacter("characterId2", baseStats, currentStats);
+    const level = createLevel("id", "name", CELLS);
+    const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
+    campaign.turnOrder.addCharacters([character]);
+
+    const action: Action = {
+      type: "attack",
+      cost: "action",
+      attackModifier: 0,
+      damages: [{ type: "bludgeoning", quantity: { type: ExpressionType.Literal, value: 1 } }],
+      destination: {
+        entityTypes: ["creature"],
+        range: 2,
+      },
+    };
+
+    const spaceTarget: Target = {
+      type: "space",
+      origin: { x: 0, y: 0 },
+    };
+
+    const multiTarget: Target = {
+      type: "creature",
+      targets: [character, character2],
+    };
+
+    // attack wrong type
+    let result = ActionStrategy.validateAction(campaign, level, character, action, spaceTarget);
+    expect(result.allowed).toBe(false);
+
+    // attack too many
+    result = ActionStrategy.validateAction(campaign, level, character, action, multiTarget);
+    expect(result.allowed).toBe(false);
   });
 
   test("validateAction rejects move action with turn order and insufficient resources", () => {

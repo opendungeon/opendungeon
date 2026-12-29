@@ -1,17 +1,10 @@
-import { DiceRoller, ExpressionType, type Expression } from "#lib/diceroller.ts";
 import { ActionStrategy } from "#lib/domain/actionstrategy.ts";
 import type { Campaign } from "#lib/domain/campaign.ts";
 import { Character } from "#lib/domain/character.ts";
 import { Level } from "#lib/domain/level.ts";
-import type {
-  Action,
-  AttackAction,
-  CreatureTarget,
-  EntityType,
-  PathTarget,
-  Target,
-} from "./action";
-import { error, ok, unwrap, type Result } from "@opendungeon/result";
+import type { Action, AttackAction, MagicAction, MoveAction, Target } from "./action";
+import type { Turn } from "./turnorder";
+import { error, ok, type Result } from "@opendungeon/result";
 
 export class ActionService {
   static performAction(
@@ -19,7 +12,7 @@ export class ActionService {
     level: Level,
     character: Character,
     action: Action,
-    target: Target,
+    target?: Target,
   ): Result<void, string> {
     const { allowed, turn } = ActionStrategy.validateAction(
       campaign,
@@ -32,108 +25,31 @@ export class ActionService {
       return error("Cannot perform action.");
     }
 
+    // perform the action, apply effects, etc.
     switch (action.type) {
       case "move": {
-        // only consume movement when a path must be traversed
-        if (turn && target.type === "path") {
-          turn.usedResources.movement += target.distance;
+        if (target!.type === "path") {
+          character.coord = target!.path.at(-1)!;
+        } else if (target!.type === "space") {
+          character.coord = target!.origin;
         }
 
         break;
       }
       case "attack": {
-        if (turn) {
-          switch (action.cost) {
-            case "action": {
-              if (turn.usedResources.attacks === 0) {
-                turn.usedResources.actions += 1;
-              }
-              turn.usedResources.attacks += 1;
-              break;
-            }
-            case "bonusAction": {
-              turn.usedResources.bonusActions += 1;
-              break;
-            }
-            default:
-              break;
-          }
-
-          // attack the target and apply damage (WIP)
-          // todo: encapsulate this code for simplicity and testing
-          const modifier = action.attackModifier;
-          const attackResult = unwrap(
-            unwrap(
-              DiceRoller.parse(
-                `${action.advantage ? "adv(1d20)" : "1d20"} ${modifier >= 0 ? "+" : "-"} ${modifier}`,
-              ),
-            ).evaluate(),
-          );
-          const armorClass = (target as CreatureTarget).targets[0].currentStats.armorClass;
-          if (attackResult.total >= armorClass) {
-            (action as AttackAction).damages.forEach(({ type, quantity }) => {
-              // calculate damage
-              const isCriticalHit =
-                quantity.type === ExpressionType.Dice &&
-                (action.guaranteedCrit ||
-                  (action.advantage
-                    ? attackResult.rolls.slice(0, 2).includes(20)
-                    : attackResult.rolls[0] === 20));
-              const damageRoll = isCriticalHit
-                ? {
-                    ...quantity,
-                    count: quantity.count * 2,
-                  }
-                : quantity;
-              const damage = unwrap(DiceRoller.fromExpression(damageRoll).evaluate());
-
-              // get damage taken multiplier
-              const damageMultiplier = (target as CreatureTarget).targets[0].currentStats
-                .damageTakenMultipliers[type];
-
-              // apply damage to hit points
-              const resultingHitpoints = Math.max(
-                0,
-                (target as CreatureTarget).targets[0].currentStats["currentHitPoints"] -
-                  Math.floor(damage.total * damageMultiplier),
-              );
-              (target as CreatureTarget).targets[0].currentStats["currentHitPoints"] =
-                resultingHitpoints;
-              // todo: trigger effects, apply effects, etc
-            });
-          }
-        }
+        // attack the target and apply damage and effects
 
         break;
       }
       case "magic": {
-        const targetQuantity = action.destination.quantity
-          ? unwrap(DiceRoller.fromExpression(action.destination.quantity).evaluate())
-          : undefined;
-        // todo: determine if target space is valid
-        if (target.type === "creature" && targetQuantity?.total !== target.targets.length) {
-          return error("Invalid target.");
-        }
+        // todo: apply effects
 
+        break;
+      }
+      case "dash": {
         if (turn) {
-          if (action.spellLevel !== undefined) {
-            turn.usedResources.leveledSpellCasts += 1;
-          }
-
-          switch (action.cost) {
-            case "action": {
-              turn.usedResources.actions += 1;
-              break;
-            }
-            case "bonusAction": {
-              turn.usedResources.bonusActions += 1;
-              break;
-            }
-            default:
-              break;
-          }
+          character.currentStats.turnResources.movement += character.currentStats.walkingSpeed;
         }
-
         break;
       }
       default: {
@@ -141,6 +57,113 @@ export class ActionService {
       }
     }
 
+    this.consumeActionResources(action, character, target, turn);
+
     return ok(undefined);
+  }
+
+  private static consumeActionResources(
+    action: Action,
+    character: Character,
+    target?: Target,
+    turn?: Turn,
+  ) {
+    switch (action.type) {
+      case "attack": {
+        if (turn) {
+          this.consumeAttackActionResources(action, turn);
+        }
+        break;
+      }
+      case "magic": {
+        this.consumeMagicActionResources(action, character, turn);
+        break;
+      }
+      case "move": {
+        if (turn) {
+          this.consumeMoveActionResources(action, target!, turn);
+        }
+        break;
+      }
+      case "dash": {
+        if (turn) {
+          this.consumeTurnActionResources(action, turn);
+        }
+        break;
+      }
+    }
+  }
+
+  private static consumeAttackActionResources(action: AttackAction, turn: Turn) {
+    switch (action.cost) {
+      case "action": {
+        if (turn.usedResources.attacks === 0) {
+          turn.usedResources.actions += 1;
+        }
+        turn.usedResources.attacks += 1;
+
+        break;
+      }
+      case "bonusAction": {
+        turn.usedResources.bonusActions += 1;
+        break;
+      }
+      case "reaction": {
+        turn.usedResources.reactions += 1;
+        break;
+      }
+      case "legendaryAction": {
+        turn.usedResources.legendaryActions += 1;
+        break;
+      }
+    }
+  }
+
+  private static consumeMagicActionResources(
+    action: MagicAction,
+    character: Character,
+    turn?: Turn,
+  ) {
+    if (turn) {
+      this.consumeTurnActionResources(action, turn);
+    }
+
+    if (action.spellLevel) {
+      if (turn) {
+        turn.usedResources.leveledSpellCasts += 1;
+      }
+      character.currentStats.spellSlots[action.spellLevel].currentSlots -= 1;
+    }
+  }
+
+  private static consumeMoveActionResources(action: MoveAction, target: Target, turn: Turn) {
+    if (action.instantMovement) {
+      return;
+    }
+    // todo: deal with different movement types
+    if (target.type === "path") {
+      turn.usedResources.movement += target.distance;
+    }
+  }
+
+  private static consumeTurnActionResources(action: Action, turn: Turn) {
+    switch (action.cost) {
+      case "action": {
+        turn.usedResources.actions += 1;
+        break;
+      }
+      case "bonusAction": {
+        turn.usedResources.bonusActions += 1;
+        break;
+      }
+      case "reaction": {
+        turn.usedResources.reactions += 1;
+        break;
+      }
+      case "legendaryAction": {
+        turn.usedResources.legendaryActions += 1;
+        break;
+      }
+    }
   }
 }

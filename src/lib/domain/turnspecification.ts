@@ -3,19 +3,22 @@ import type { Character, SpellLevel } from "./character";
 import type { Turn, TurnResources } from "./turnorder";
 
 export class TurnSpecification {
-  // todo: don't pass the character in, look it up by the id the turn already knows
+  // todo: maybe don't pass the character in, look it up by the id the turn already knows
   static canUseAttackAction(turn: Turn, character: Character): boolean {
     const hasActionsAvailable = this.hasResourceAvailable(turn, character, "actions");
     const hasAttacksAvailable = this.hasResourceAvailable(turn, character, "attacks");
+    const hasAttackedBefore = turn.usedResources.attacks > 0;
 
-    return hasActionsAvailable && hasAttacksAvailable;
+    return (
+      hasActionsAvailable || (!hasActionsAvailable && hasAttacksAvailable && hasAttackedBefore)
+    );
   }
 
   static canUseMagicAction(
     turn: Turn,
     character: Character,
-    cost?: ActionCost,
-    spellLevel?: SpellLevel,
+    cost: ActionCost | undefined,
+    spellLevel: SpellLevel | undefined,
   ): boolean {
     const canSpendActionCost = this.canSpendActionCost(turn, character, cost);
 
@@ -25,7 +28,7 @@ export class TurnSpecification {
         character,
         "leveledSpellCasts",
       );
-
+      console.log(hasLeveledSpellCastAvailable);
       return canSpendActionCost && hasLeveledSpellCastAvailable;
     }
 

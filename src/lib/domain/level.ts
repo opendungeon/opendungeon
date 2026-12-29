@@ -8,6 +8,7 @@ type Pattern = {
 
 type Obstacle = {
   // some effect bullshit
+  name: string;
 };
 
 type Decoration = {

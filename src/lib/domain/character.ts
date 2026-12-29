@@ -1,10 +1,9 @@
-import { DiceRoller } from "#lib/diceroller.ts";
 import type { Coord } from "#lib/point.ts";
 import type { CharacterAction } from "./action";
 import type { DamageType } from "./damage";
-import type { Effect, StatEffect } from "./effect";
+import type { Effect } from "./effect";
 import type { TurnResources } from "./turnorder";
-import { error, ok, unwrap, type Result } from "@opendungeon/result";
+import { error, ok, type Result } from "@opendungeon/result";
 
 export type Ability =
   "strength" | "dexterity" | "constitution" | "wisdom" | "intelligence" | "charisma";
@@ -14,7 +13,7 @@ type AbilityScore = {
   modifier: number;
 };
 
-export type SpellLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+export type SpellLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 type SpellSlot = {
   slotMaximum: number;
@@ -190,7 +189,7 @@ export class Character {
   }
 
   hasAvailableSpellSlot(level: SpellLevel): boolean {
-    return this._currentStats.spellSlots[level].currentSlots > 0
+    return this._currentStats.spellSlots[level].currentSlots > 0;
   }
 }
 
