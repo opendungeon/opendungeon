@@ -52,9 +52,6 @@ export class ActionService {
         }
         break;
       }
-      default: {
-        break;
-      }
     }
 
     this.consumeActionResources(action, character, target, turn);
@@ -71,7 +68,7 @@ export class ActionService {
     switch (action.type) {
       case "attack": {
         if (turn) {
-          this.consumeAttackActionResources(action, turn);
+          this.consumeAttackActionResources(action, character, turn);
         }
         break;
       }
@@ -81,7 +78,7 @@ export class ActionService {
       }
       case "move": {
         if (turn) {
-          this.consumeMoveActionResources(action, target!, turn);
+          this.consumeMoveActionResources(action, target!, character, turn);
         }
         break;
       }
@@ -94,28 +91,30 @@ export class ActionService {
     }
   }
 
-  private static consumeAttackActionResources(action: AttackAction, turn: Turn) {
-    switch (action.cost) {
-      case "action": {
+  private static consumeAttackActionResources(
+    action: AttackAction,
+    character: Character,
+    turn: Turn,
+  ) {
+    const isSpellAttack = action.spellLevel !== undefined;
+    if (action.cost === "action") {
+      if (isSpellAttack) {
+        turn.usedResources.actions += 1;
+      } else {
         if (turn.usedResources.attacks === 0) {
           turn.usedResources.actions += 1;
         }
         turn.usedResources.attacks += 1;
+      }
+    } else {
+      this.consumeTurnActionResources(action, turn);
+    }
 
-        break;
+    if (isSpellAttack) {
+      if (turn) {
+        turn.usedResources.leveledSpellCasts += 1;
       }
-      case "bonusAction": {
-        turn.usedResources.bonusActions += 1;
-        break;
-      }
-      case "reaction": {
-        turn.usedResources.reactions += 1;
-        break;
-      }
-      case "legendaryAction": {
-        turn.usedResources.legendaryActions += 1;
-        break;
-      }
+      character.currentStats.spellSlots[action.spellLevel!].currentSlots -= 1;
     }
   }
 
@@ -128,7 +127,7 @@ export class ActionService {
       this.consumeTurnActionResources(action, turn);
     }
 
-    if (action.spellLevel) {
+    if (action.spellLevel !== undefined) {
       if (turn) {
         turn.usedResources.leveledSpellCasts += 1;
       }
@@ -136,13 +135,22 @@ export class ActionService {
     }
   }
 
-  private static consumeMoveActionResources(action: MoveAction, target: Target, turn: Turn) {
-    if (action.instantMovement) {
-      return;
-    }
+  private static consumeMoveActionResources(
+    action: MoveAction,
+    target: Target,
+    character: Character,
+    turn: Turn,
+  ) {
     // todo: deal with different movement types
-    if (target.type === "path") {
+    if (target.type === "path" && !action.instantMovement) {
       turn.usedResources.movement += target.distance;
+    }
+
+    if (action.spellLevel !== undefined) {
+      if (turn) {
+        turn.usedResources.leveledSpellCasts += 1;
+      }
+      character.currentStats.spellSlots[action.spellLevel].currentSlots -= 1;
     }
   }
 

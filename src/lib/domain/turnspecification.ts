@@ -4,14 +4,23 @@ import type { Turn, TurnResources } from "./turnorder";
 
 export class TurnSpecification {
   // todo: maybe don't pass the character in, look it up by the id the turn already knows
-  static canUseAttackAction(turn: Turn, character: Character): boolean {
-    const hasActionsAvailable = this.hasResourceAvailable(turn, character, "actions");
-    const hasAttacksAvailable = this.hasResourceAvailable(turn, character, "attacks");
-    const hasAttackedBefore = turn.usedResources.attacks > 0;
+  static canUseAttackAction(
+    turn: Turn,
+    character: Character,
+    cost: ActionCost | undefined,
+  ): boolean {
+    // an AttackAction requires an attack resource if it costs an action
+    if (cost === "action") {
+      const hasActionsAvailable = this.hasResourceAvailable(turn, character, "actions");
+      const hasAttacksAvailable = this.hasResourceAvailable(turn, character, "attacks");
+      const hasAttackedBefore = turn.usedResources.attacks > 0;
 
-    return (
-      hasActionsAvailable || (!hasActionsAvailable && hasAttacksAvailable && hasAttackedBefore)
-    );
+      return (
+        hasActionsAvailable || (!hasActionsAvailable && hasAttacksAvailable && hasAttackedBefore)
+      );
+    } else {
+      return this.canSpendActionCost(turn, character, cost);
+    }
   }
 
   static canUseMagicAction(
@@ -22,25 +31,18 @@ export class TurnSpecification {
   ): boolean {
     const canSpendActionCost = this.canSpendActionCost(turn, character, cost);
 
-    if (spellLevel) {
+    if (spellLevel !== undefined && spellLevel > 0) {
       const hasLeveledSpellCastAvailable = this.hasResourceAvailable(
         turn,
         character,
         "leveledSpellCasts",
       );
-      console.log(hasLeveledSpellCastAvailable);
-      return canSpendActionCost && hasLeveledSpellCastAvailable;
+      const hasSpellSlotAvailable = character.currentStats.spellSlots[spellLevel].currentSlots > 0;
+
+      return canSpendActionCost && hasLeveledSpellCastAvailable && hasSpellSlotAvailable;
     }
 
     return canSpendActionCost;
-  }
-
-  static hasResourceAvailable(
-    turn: Turn,
-    character: Character,
-    resource: keyof TurnResources,
-  ): boolean {
-    return turn.usedResources[resource] < character.currentStats.turnResources[resource];
   }
 
   static canSpendActionCost(turn: Turn, character: Character, cost?: ActionCost): boolean {
@@ -56,5 +58,13 @@ export class TurnSpecification {
       default:
         return true;
     }
+  }
+
+  private static hasResourceAvailable(
+    turn: Turn,
+    character: Character,
+    resource: keyof TurnResources,
+  ): boolean {
+    return turn.usedResources[resource] < character.currentStats.turnResources[resource];
   }
 }

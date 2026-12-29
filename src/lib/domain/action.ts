@@ -29,7 +29,8 @@ export type Target = CreatureTarget | SpaceTarget | PathTarget;
 export type ActionType = "attack" | "dash" | "magic" | "move";
 
 type BaseAction = {
-  cost?: ActionCost;
+  cost?: ActionCost; // no cost means free action
+  spellLevel?: SpellLevel; // every action can be from a spell
   effects?: Effect[];
 };
 
@@ -49,7 +50,6 @@ export type DashAction = BaseAction & {
 export type MagicAction = BaseAction & {
   type: "magic";
   destination: ActionDestination;
-  spellLevel?: SpellLevel;
 };
 
 export type MoveAction = BaseAction & {

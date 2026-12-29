@@ -106,8 +106,11 @@ describe.concurrent("ActionStrategy", () => {
     result = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
     expect(result.allowed).toBe(true);
 
-    // attempt a bonus action attack
-    attackAction.cost = "bonusAction";
+    // attempt spell attack
+    attackAction.spellLevel = 1;
+    character.currentStats.spellSlots[1].currentSlots = 1;
+    character.currentStats.turnResources.leveledSpellCasts = 1;
+    campaign.turnOrder.activeTurn!.usedResources.actions = 0;
     result = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
     expect(result.allowed).toBe(true);
   });
@@ -130,14 +133,14 @@ describe.concurrent("ActionStrategy", () => {
       distance: 1,
     };
 
-    const received = ActionStrategy.validateAction(
-      campaign,
-      level,
-      character,
-      moveAction,
-      moveTarget,
-    );
-    expect(received.allowed).toBe(true);
+    let result = ActionStrategy.validateAction(campaign, level, character, moveAction, moveTarget);
+    expect(result.allowed).toBe(true);
+
+    moveAction.spellLevel = 1;
+    character.currentStats.spellSlots[1].currentSlots = 1;
+    character.currentStats.turnResources.leveledSpellCasts = 1;
+    result = ActionStrategy.validateAction(campaign, level, character, moveAction, moveTarget);
+    expect(result.allowed).toBe(true);
   });
 
   test("validateAction rejects magic action with no turn order and insufficient resources", () => {
@@ -237,7 +240,7 @@ describe.concurrent("ActionStrategy", () => {
     expect(result.allowed).toBe(false);
   });
 
-  test("validateAction rejects attack action with turn order and insiffucient resources", () => {
+  test("validateAction rejects attack action with turn order and insuffucient resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
     const character = createCharacter("characterId", baseStats, currentStats);

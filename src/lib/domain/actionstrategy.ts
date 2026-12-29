@@ -46,6 +46,17 @@ export class ActionStrategy {
           target !== undefined &&
           ActionSpecification.moveActionHasValidTarget(action, target, level);
 
+        if (action.spellLevel !== undefined) {
+          hasSufficientResources = TurnSpecification.canUseMagicAction(
+            activeTurn,
+            character,
+            action.cost,
+            action.spellLevel,
+          );
+          
+          break;
+        }
+
         const movementSpent = activeTurn.usedResources.movement + (target as PathTarget).distance;
         hasSufficientResources = movementSpent <= character.currentStats.turnResources.movement;
 
@@ -62,62 +73,38 @@ export class ActionStrategy {
           action.spellLevel,
         );
 
-        if (action.spellLevel) {
-          hasSufficientResources =
-            hasSufficientResources &&
-            character.currentStats.spellSlots[action.spellLevel].currentSlots > 0;
-        }
-
         break;
       }
       case "attack": {
         hasValidTarget =
           target !== undefined && ActionSpecification.attackActionHasValidTarget(action, target);
 
-        switch (action.cost) {
-          case "action": {
-            hasSufficientResources = TurnSpecification.canUseAttackAction(activeTurn, character);
-            break;
-          }
-          case "bonusAction": {
-            hasSufficientResources = TurnSpecification.hasResourceAvailable(
-              activeTurn,
-              character,
-              "bonusActions",
-            );
-            break;
-          }
-          case "reaction": {
-            hasSufficientResources = TurnSpecification.hasResourceAvailable(
-              activeTurn,
-              character,
-              "reactions",
-            );
-            break;
-          }
-          case "legendaryAction": {
-            hasSufficientResources = TurnSpecification.hasResourceAvailable(
-              activeTurn,
-              character,
-              "legendaryActions",
-            );
-            break;
-          }
-          default:
-            hasSufficientResources = true;
-            break;
+        if (action.spellLevel !== undefined) {
+          hasSufficientResources = TurnSpecification.canUseMagicAction(
+            activeTurn,
+            character,
+            action.cost,
+            action.spellLevel,
+          );
+
+          break;
         }
 
+        hasSufficientResources = TurnSpecification.canUseAttackAction(
+          activeTurn,
+          character,
+          action.cost,
+        );
         break;
       }
       case "dash": {
         hasValidTarget = target === undefined;
-        hasSufficientResources = true;
+        hasSufficientResources = TurnSpecification.canSpendActionCost(
+          activeTurn,
+          character,
+          action.cost,
+        );
         break;
-      }
-      default: {
-        hasSufficientResources = true;
-        hasValidTarget = true;
       }
     }
 

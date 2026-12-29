@@ -46,6 +46,8 @@ export class TurnOrder {
       this.activeTurnIndex = 0;
       this._round++;
     }
+
+    // todo: reset turn resources
   }
 
   addCharacters(characters: Character[]) {

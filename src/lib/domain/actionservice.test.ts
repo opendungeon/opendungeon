@@ -60,7 +60,6 @@ describe.concurrent("ActionService", () => {
     const level = createLevel("id", "name", CELLS);
     const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
     campaign.turnOrder.addCharacters([character]);
-    console.log();
 
     const action: Action = {
       type: "move",

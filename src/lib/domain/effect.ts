@@ -86,7 +86,7 @@ export type SaveEffect = BaseEffect & {
 
 export type StatEffect = BaseEffect & {
   type: "stat";
-  stat: string[];
+  stat: string[]; // todo: figure out deep stats
   quantity: Expression;
   operation: "add" | "subtract" | "replace";
 };
