@@ -22,16 +22,11 @@ export class ActionService {
     action: Action,
     target?: Target,
   ): Result<void, string> {
-    const { allowed, turn } = ActionStrategy.validateAction(
-      campaign,
-      level,
-      character,
-      action,
-      target,
-    );
-    if (!allowed) {
-      return error("Cannot perform action.");
+    const valid = ActionStrategy.validateAction(campaign, level, character, action, target);
+    if (!valid.ok) {
+      return error("Invalid action.");
     }
+    const turn = valid.value.turn;
 
     // perform the action, apply effects, etc.
     switch (action.type) {

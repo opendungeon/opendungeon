@@ -5,6 +5,7 @@ import type { Action, PathTarget, Target } from "./action";
 import { ActionSpecification } from "./actionspecification";
 import type { Level } from "./level";
 import { TurnSpecification } from "./turnspecification";
+import { error, ok, type Result } from "@opendungeon/result";
 
 export class ActionStrategy {
   static validateAction(
@@ -13,28 +14,30 @@ export class ActionStrategy {
     character: Character,
     action: Action,
     target?: Target,
-  ): { allowed: boolean; turn?: Turn } {
+  ): Result<{ turn: Turn | undefined }, string> {
     const characterInTurnOrder = campaign.turnOrder.checkCharacter(character.id).exists;
     if (!characterInTurnOrder) {
       const isLevelledSpell =
         action.type === "magic" && action.spellLevel !== undefined && action.spellLevel > 0;
       if (isLevelledSpell) {
-        return {
-          allowed: character.hasAvailableSpellSlot(action.spellLevel!),
-        };
+        if (character.hasAvailableSpellSlot(action.spellLevel!)) {
+          return ok({
+            turn: undefined,
+          });
+        } else {
+          return error("Insufficient resources.");
+        }
       }
-      return {
-        allowed: true,
-      };
+      return ok({
+        turn: undefined,
+      });
     }
 
     const isCharactersTurn = campaign.turnOrder.checkCharacter(character.id).isActiveTurn;
     const actionCanBeUsedOutOfTurn =
       action.cost === "reaction" || action.cost === "legendaryAction";
     if (!isCharactersTurn && !actionCanBeUsedOutOfTurn) {
-      return {
-        allowed: false,
-      };
+      return error("Action cannot be performed out of turn.");
     }
 
     const activeTurn = campaign.turnOrder.activeTurn!;
@@ -111,9 +114,14 @@ export class ActionStrategy {
       }
     }
 
-    return {
-      allowed: hasSufficientResources && hasValidTarget,
-      turn: activeTurn,
-    };
+    if (!hasSufficientResources) {
+      return error("Insufficient resources.");
+    }
+
+    if (!hasValidTarget) {
+      return error("Invalid target.");
+    }
+
+    return ok({ turn: activeTurn });
   }
 }

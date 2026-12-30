@@ -32,7 +32,7 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     const result = ActionStrategy.validateAction(campaign, level, character, action, target);
-    expect(result.allowed).toBe(true);
+    expect(result.ok).toBe(true);
   });
 
   test("validateAction accepts magic action with turn order and sufficient resources", () => {
@@ -66,7 +66,7 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     const result = ActionStrategy.validateAction(campaign, level, character, magicAction, target);
-    expect(result.allowed).toBe(true);
+    expect(result.ok).toBe(true);
   });
 
   test("validateAction accepts attack action with turn order and sufficient resources", () => {
@@ -97,7 +97,7 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     let result = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
-    expect(result.allowed).toBe(true);
+    expect(result.ok).toBe(true);
 
     // spell attack
     attackAction.spellLevel = 1;
@@ -105,7 +105,7 @@ describe.concurrent("ActionStrategy", () => {
     character.currentStats.turnResources.leveledSpellCasts = 1;
     campaign.turnOrder.activeTurn!.usedResources.actions = 0;
     result = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
-    expect(result.allowed).toBe(true);
+    expect(result.ok).toBe(true);
   });
 
   test("validateAction accepts move action with turn order and sufficient resources", () => {
@@ -127,13 +127,13 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     let result = ActionStrategy.validateAction(campaign, level, character, moveAction, moveTarget);
-    expect(result.allowed).toBe(true);
+    expect(result.ok).toBe(true);
 
     moveAction.spellLevel = 1;
     character.currentStats.spellSlots[1].currentSlots = 1;
     character.currentStats.turnResources.leveledSpellCasts = 1;
     result = ActionStrategy.validateAction(campaign, level, character, moveAction, moveTarget);
-    expect(result.allowed).toBe(true);
+    expect(result.ok).toBe(true);
   });
 
   test("validateAction rejects magic action with no turn order and insufficient resources", () => {
@@ -164,7 +164,7 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     const result = ActionStrategy.validateAction(campaign, level, character, action, target);
-    expect(result.allowed).toBe(false);
+    expect(result.ok).toBe(false);
   });
 
   test("validateAction rejects magic action with turn order and insufficient resources", () => {
@@ -197,7 +197,7 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     const result = ActionStrategy.validateAction(campaign, level, character, magicAction, target);
-    expect(result.allowed).toBe(false);
+    expect(result.ok).toBe(false);
   });
 
   test("validateAction rejects magic action on invalid target", () => {
@@ -230,7 +230,7 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     const result = ActionStrategy.validateAction(campaign, level, character, action, target);
-    expect(result.allowed).toBe(false);
+    expect(result.ok).toBe(false);
   });
 
   test("validateAction rejects attack action with turn order and insuffucient resources", () => {
@@ -261,7 +261,7 @@ describe.concurrent("ActionStrategy", () => {
 
     campaign.turnOrder.activeTurn!.usedResources.actions = 1;
     const result = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
-    expect(result.allowed).toBe(false);
+    expect(result.ok).toBe(false);
   });
 
   test("validateAction rejects attack action on invalid target", () => {
@@ -289,7 +289,7 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     const result = ActionStrategy.validateAction(campaign, level, character, action, spaceTarget);
-    expect(result.allowed).toBe(false);
+    expect(result.ok).toBe(false);
   });
 
   test("validateAction rejects move action with turn order and insufficient resources", () => {
@@ -317,7 +317,7 @@ describe.concurrent("ActionStrategy", () => {
       moveAction,
       moveTarget,
     );
-    expect(result.allowed).toBe(false);
+    expect(result.ok).toBe(false);
   });
 
   test("validateAction reject when turn order and not turn", () => {
@@ -353,6 +353,6 @@ describe.concurrent("ActionStrategy", () => {
     };
 
     const result = ActionStrategy.validateAction(campaign, level, character, action, target);
-    expect(result.allowed).toBe(false);
+    expect(result.ok).toBe(false);
   });
 });
