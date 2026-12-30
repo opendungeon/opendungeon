@@ -1,6 +1,6 @@
 import { DiceRoller } from "#lib/diceroller.ts";
 import { Point } from "#lib/point.ts";
-import type { AttackAction, CreatureTarget, MagicAction, MoveAction, Target } from "./action";
+import type { AttackAction, MagicAction, MoveAction, Target } from "./action";
 import type { Character } from "./character";
 import type { Level } from "./level";
 import { unwrap } from "@opendungeon/result";

@@ -16,7 +16,8 @@ export class ActionStrategy {
   ): { allowed: boolean; turn?: Turn } {
     const characterInTurnOrder = campaign.turnOrder.checkCharacter(character.id).exists;
     if (!characterInTurnOrder) {
-      const isLevelledSpell = action.type === "magic" && action.spellLevel !== undefined && action.spellLevel > 0;
+      const isLevelledSpell =
+        action.type === "magic" && action.spellLevel !== undefined && action.spellLevel > 0;
       if (isLevelledSpell) {
         return {
           allowed: character.hasAvailableSpellSlot(action.spellLevel!),
@@ -64,7 +65,8 @@ export class ActionStrategy {
       }
       case "magic": {
         hasValidTarget =
-          target !== undefined && ActionSpecification.magicActionHasValidTarget(action, target, character, level);
+          target !== undefined &&
+          ActionSpecification.magicActionHasValidTarget(action, target, character, level);
 
         hasSufficientResources = TurnSpecification.canUseMagicAction(
           activeTurn,
@@ -77,7 +79,8 @@ export class ActionStrategy {
       }
       case "attack": {
         hasValidTarget =
-          target !== undefined && ActionSpecification.attackActionHasValidTarget(action, target, character);
+          target !== undefined &&
+          ActionSpecification.attackActionHasValidTarget(action, target, character);
 
         if (action.spellLevel !== undefined) {
           hasSufficientResources = TurnSpecification.canUseMagicAction(
