@@ -4,7 +4,7 @@ import { TurnSpecification } from "./turnspecification";
 import { describe, expect, test } from "vitest";
 
 describe.concurrent("TurnSpecification", () => {
-  test("canSpenActionCost accepts with sufficient resources", () => {
+  test("canSpendActionCost accepts with sufficient resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
     currentStats.turnResources.legendaryActions = 1;
@@ -31,7 +31,7 @@ describe.concurrent("TurnSpecification", () => {
     );
     expect(result).toBe(true);
   });
-  test("canSpenActionCost rejects with insufficient resources", () => {
+  test("canSpendActionCost rejects with insufficient resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
     currentStats.turnResources.actions = 0;
@@ -71,9 +71,10 @@ describe.concurrent("TurnSpecification", () => {
 
     result = TurnSpecification.canUseAttackAction(turnOrder.activeTurn!, character, "action");
     expect(result).toBe(true);
+
+    // second attack
     turnOrder.activeTurn!.usedResources.actions = 1;
     turnOrder.activeTurn!.usedResources.attacks = 1;
-
     result = TurnSpecification.canUseAttackAction(turnOrder.activeTurn!, character, "action");
     expect(result).toBe(true);
 

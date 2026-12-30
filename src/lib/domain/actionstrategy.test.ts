@@ -96,17 +96,10 @@ describe.concurrent("ActionStrategy", () => {
       targets: [character2],
     };
 
-    // attempt the first attack on a turn
     let result = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
     expect(result.allowed).toBe(true);
 
-    // attempt the second attack on a turn
-    campaign.turnOrder.activeTurn!.usedResources.actions = 1;
-    campaign.turnOrder.activeTurn!.usedResources.attacks = 1;
-    result = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
-    expect(result.allowed).toBe(true);
-
-    // attempt spell attack
+    // spell attack
     attackAction.spellLevel = 1;
     character.currentStats.spellSlots[1].currentSlots = 1;
     character.currentStats.turnResources.leveledSpellCasts = 1;
@@ -266,19 +259,8 @@ describe.concurrent("ActionStrategy", () => {
       targets: [character2],
     };
 
-    // attempt an attack with no remaining actions
     campaign.turnOrder.activeTurn!.usedResources.actions = 1;
     let received = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
-    expect(received.allowed).toBe(false);
-
-    // attempt an attack with no remaining attacks
-    campaign.turnOrder.activeTurn!.usedResources.attacks = 1;
-    received = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
-    expect(received.allowed).toBe(false);
-
-    // attempt an attack with no bonus action
-    campaign.turnOrder.activeTurn!.usedResources.bonusActions = 1;
-    received = ActionStrategy.validateAction(campaign, level, character, attackAction, target);
     expect(received.allowed).toBe(false);
   });
 
@@ -286,7 +268,6 @@ describe.concurrent("ActionStrategy", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(STATS);
     const character = createCharacter("characterId", baseStats, currentStats);
-    const character2 = createCharacter("characterId2", baseStats, currentStats);
     const level = createLevel("id", "name", CELLS);
     const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
     campaign.turnOrder.addCharacters([character]);
@@ -307,17 +288,7 @@ describe.concurrent("ActionStrategy", () => {
       origin: { x: 0, y: 0 },
     };
 
-    const multiTarget: Target = {
-      type: "creature",
-      targets: [character, character2],
-    };
-
-    // attack wrong type
-    let result = ActionStrategy.validateAction(campaign, level, character, action, spaceTarget);
-    expect(result.allowed).toBe(false);
-
-    // attack too many
-    result = ActionStrategy.validateAction(campaign, level, character, action, multiTarget);
+    const result = ActionStrategy.validateAction(campaign, level, character, action, spaceTarget);
     expect(result.allowed).toBe(false);
   });
 

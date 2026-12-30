@@ -9,6 +9,7 @@ describe.concurrent("TurnSpecification", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
     const character = createCharacter("characterId", baseStats, currentStats);
+    const character2 = createCharacter("characterId2", baseStats, currentStats);
 
     const action: Action = {
       type: "attack",
@@ -24,10 +25,10 @@ describe.concurrent("TurnSpecification", () => {
 
     const target: Target = {
       type: "creature",
-      targets: [character],
+      targets: [character2],
     };
 
-    const result = ActionSpecification.attackActionHasValidTarget(action, target);
+    const result = ActionSpecification.attackActionHasValidTarget(action, target, character);
     expect(result).toBe(true);
   });
   test("attackActionHasValidTarget rejects invalid target", () => {
@@ -53,35 +54,55 @@ describe.concurrent("TurnSpecification", () => {
       origin: { x: 0, y: 0 },
     };
 
-    const multiTarget: Target = {
+    const selfTarget: Target = {
       type: "creature",
-      targets: [character, character2],
+      targets: [character],
     };
 
-    let result = ActionSpecification.attackActionHasValidTarget(action, spaceTarget);
+    const multiTarget: Target = {
+      type: "creature",
+      targets: [character2, character2],
+    };
+
+    const validTarget: Target = {
+      type: "creature",
+      targets: [character2],
+    };
+
+    let result = ActionSpecification.attackActionHasValidTarget(action, spaceTarget, character);
     expect(result).toBe(false);
 
-    result = ActionSpecification.attackActionHasValidTarget(action, multiTarget);
+    result = ActionSpecification.attackActionHasValidTarget(action, selfTarget, character);
+    expect(result).toBe(false);
+
+    result = ActionSpecification.attackActionHasValidTarget(action, multiTarget, character);
+    expect(result).toBe(false);
+
+    action.destination.range = 0;
+    character2.coord.y = 1;
+    result = ActionSpecification.attackActionHasValidTarget(action, validTarget, character);
     expect(result).toBe(false);
   });
   test("magicActionHasValidTarget accepts valid target", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
     const character = createCharacter("characterId", baseStats, currentStats);
+    const character2 = createCharacter("characterId2", baseStats, currentStats);
+    const level = createLevel("id", "name", CELLS);
 
     const action: Action = {
       type: "magic",
       cost: "action",
       destination: {
-        entityTypes: ["creature"],
+        entityTypes: ["self", "creature"],
         range: 48,
-        quantity: { type: ExpressionType.Literal, value: 1 },
+        quantity: { type: ExpressionType.Literal, value: 2 },
       },
     };
 
     const creatureTarget: Target = {
       type: "creature",
-      targets: [character],
+      targets: [character, character2],
     };
 
     const spaceTarget: Target = {
@@ -89,10 +110,15 @@ describe.concurrent("TurnSpecification", () => {
       origin: { x: 0, y: 0 },
     };
 
-    let result = ActionSpecification.magicActionHasValidTarget(action, creatureTarget);
+    let result = ActionSpecification.magicActionHasValidTarget(
+      action,
+      creatureTarget,
+      character,
+      level,
+    );
     expect(result).toBe(true);
 
-    result = ActionSpecification.magicActionHasValidTarget(action, spaceTarget);
+    result = ActionSpecification.magicActionHasValidTarget(action, spaceTarget, character, level);
     expect(result).toBe(true);
   });
   test("magicActionHasValidTarget rejects invalid target", () => {
@@ -100,6 +126,7 @@ describe.concurrent("TurnSpecification", () => {
     const currentStats = structuredClone(baseStats);
     const character = createCharacter("characterId", baseStats, currentStats);
     const character2 = createCharacter("characterId2", baseStats, currentStats);
+    const level = createLevel("id", "name", CELLS);
 
     const action: Action = {
       type: "magic",
@@ -111,12 +138,43 @@ describe.concurrent("TurnSpecification", () => {
       },
     };
 
+    const selfTarget: Target = {
+      type: "creature",
+      targets: [character],
+    };
+
     const multiTarget: Target = {
       type: "creature",
       targets: [character, character2],
     };
 
-    const result = ActionSpecification.magicActionHasValidTarget(action, multiTarget);
+    const spaceTarget: Target = {
+      type: "space",
+      origin: { x: 5, y: 5 },
+    };
+
+    const pathTarget: Target = {
+      type: "path",
+      path: [],
+      distance: 0,
+    };
+
+    let result = ActionSpecification.magicActionHasValidTarget(
+      action,
+      selfTarget,
+      character,
+      level,
+    );
+    expect(result).toBe(false);
+
+    action.destination.entityTypes = ["self"];
+    result = ActionSpecification.magicActionHasValidTarget(action, multiTarget, character, level);
+    expect(result).toBe(false);
+
+    result = ActionSpecification.magicActionHasValidTarget(action, spaceTarget, character, level);
+    expect(result).toBe(false);
+
+    result = ActionSpecification.magicActionHasValidTarget(action, pathTarget, character, level);
     expect(result).toBe(false);
   });
   test("moveActionHasValidTarget accepts valid target", () => {
