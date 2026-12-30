@@ -49,7 +49,7 @@ export const STATS: Stats = {
   spellSlots: {
     0: {
       currentSlots: 0,
-      slotMaximum: 0
+      slotMaximum: 0,
     },
     1: {
       currentSlots: 0,

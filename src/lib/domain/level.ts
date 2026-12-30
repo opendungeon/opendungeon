@@ -67,8 +67,8 @@ export class Level {
     return this._cells[y]?.[x];
   }
 
-  checkPathInvalid(path: { x: number; y: number }[]): boolean {
-    return path.some(({ x, y }) => !this.getCell(x, y));
+  validatePath(path: { x: number; y: number }[]): boolean {
+    return path.every(({ x, y }) => this.getCell(x, y));
   }
 
   shortestPath(

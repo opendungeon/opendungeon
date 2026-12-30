@@ -53,7 +53,7 @@ export class ActionStrategy {
             action.cost,
             action.spellLevel,
           );
-          
+
           break;
         }
 

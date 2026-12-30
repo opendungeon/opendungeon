@@ -3,7 +3,6 @@ import type { Character, SpellLevel } from "./character";
 import type { Turn, TurnResources } from "./turnorder";
 
 export class TurnSpecification {
-  // todo: maybe don't pass the character in, look it up by the id the turn already knows
   static canUseAttackAction(
     turn: Turn,
     character: Character,
@@ -14,7 +13,8 @@ export class TurnSpecification {
       const hasActionsAvailable = this.hasResourceAvailable(turn, character, "actions");
       const hasAttacksAvailable = this.hasResourceAvailable(turn, character, "attacks");
       const hasAttackedBefore = turn.usedResources.attacks > 0;
-
+      // if you have multiple actions, the second action will only allow 1 attack
+      // todo: figure out how to allow all attacks on each action
       return (
         hasActionsAvailable || (!hasActionsAvailable && hasAttacksAvailable && hasAttackedBefore)
       );
@@ -45,7 +45,11 @@ export class TurnSpecification {
     return canSpendActionCost;
   }
 
-  static canSpendActionCost(turn: Turn, character: Character, cost?: ActionCost): boolean {
+  static canSpendActionCost(
+    turn: Turn,
+    character: Character,
+    cost: ActionCost | undefined,
+  ): boolean {
     switch (cost) {
       case "action":
         return this.hasResourceAvailable(turn, character, "actions");
