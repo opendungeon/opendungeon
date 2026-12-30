@@ -118,7 +118,7 @@ export class ActionService {
       this.consumeTurnActionResources(action, turn);
     }
 
-    if (isSpellAttack) {
+    if (isSpellAttack && action.spellLevel! > 0) {
       if (turn) {
         turn.usedResources.leveledSpellCasts += 1;
       }
@@ -135,7 +135,7 @@ export class ActionService {
       this.consumeTurnActionResources(action, turn);
     }
 
-    if (action.spellLevel !== undefined) {
+    if (action.spellLevel !== undefined && action.spellLevel > 0) {
       if (turn) {
         turn.usedResources.leveledSpellCasts += 1;
       }
@@ -154,7 +154,7 @@ export class ActionService {
       turn.usedResources.movement += target.distance;
     }
 
-    if (action.spellLevel !== undefined) {
+    if (action.spellLevel !== undefined && action.spellLevel > 0) {
       if (turn) {
         turn.usedResources.leveledSpellCasts += 1;
       }
