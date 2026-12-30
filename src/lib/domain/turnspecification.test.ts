@@ -31,6 +31,7 @@ describe.concurrent("TurnSpecification", () => {
     );
     expect(result).toBe(true);
   });
+
   test("canSpendActionCost rejects with insufficient resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
@@ -57,6 +58,7 @@ describe.concurrent("TurnSpecification", () => {
     );
     expect(result).toBe(false);
   });
+
   test("canUseAttackAction accepts with sufficient resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
@@ -91,6 +93,7 @@ describe.concurrent("TurnSpecification", () => {
     );
     expect(result).toBe(true);
   });
+
   test("canUseAttackAction rejects with insufficient resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
@@ -122,6 +125,7 @@ describe.concurrent("TurnSpecification", () => {
     );
     expect(result).toBe(false);
   });
+
   test("canUseMagicAction accepts with sufficient resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
@@ -178,6 +182,7 @@ describe.concurrent("TurnSpecification", () => {
     );
     expect(result).toBe(true);
   });
+
   test("canUseMagicAction rejects with insufficient resources", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);

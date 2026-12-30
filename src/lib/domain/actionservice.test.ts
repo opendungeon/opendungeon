@@ -3,6 +3,7 @@ import { ActionService } from "#lib/domain/actionservice.ts";
 import { Campaign } from "#lib/domain/campaign.ts";
 import { CELLS, createCharacter, createLevel, STATS } from "#lib/testing/factories.ts";
 import type { Action, DashAction, Target } from "./action";
+import type { DamageType } from "./damage";
 import { describe, expect, test } from "vitest";
 
 describe.concurrent("ActionService", () => {
@@ -245,12 +246,119 @@ describe.concurrent("ActionService", () => {
       targets: [character2],
     };
 
+    // no slots
     let result = ActionService.performAction(campaign, level, character, action, target);
     expect(result.ok).toBe(false);
 
+    // no remaining leveled spell casts
     character.currentStats.spellSlots[1].currentSlots = 1;
     campaign.turnOrder.activeTurn!.usedResources.leveledSpellCasts = 1;
     result = ActionService.performAction(campaign, level, character, action, target);
     expect(result.ok).toBe(false);
+  });
+
+  test("performAttack hits a target and deals damage which is affected by damage multipliers", () => {
+    const baseStats = structuredClone(STATS);
+    const currentStats = structuredClone(STATS);
+    const character = createCharacter("characterId", baseStats, currentStats);
+    const damage = 10;
+    const damageType: DamageType = "bludgeoning";
+    const action: Action = {
+      type: "attack",
+      cost: "action",
+      attackModifier: 20,
+      damages: [{ type: damageType, quantity: { type: ExpressionType.Literal, value: damage } }],
+      destination: {
+        entityTypes: ["creature"],
+        range: 2,
+        quantity: { type: ExpressionType.Literal, value: 1 },
+      },
+    };
+
+    // normal
+    ActionService.performAttack(action, character);
+    expect(character.currentStats.currentHitPoints).toBe(
+      character.currentStats.maxHitPoints - damage,
+    );
+
+    // vulnerable
+    character.currentStats.currentHitPoints = character.currentStats.maxHitPoints;
+    character.currentStats.damageTakenMultipliers[damageType] = 2;
+    ActionService.performAttack(action, character);
+    expect(character.currentStats.currentHitPoints).toBe(
+      character.currentStats.maxHitPoints - damage * 2,
+    );
+
+    // resistant
+    character.currentStats.currentHitPoints = character.currentStats.maxHitPoints;
+    character.currentStats.damageTakenMultipliers[damageType] = 0.5;
+    ActionService.performAttack(action, character);
+    expect(character.currentStats.currentHitPoints).toBe(
+      character.currentStats.maxHitPoints - damage * 0.5,
+    );
+
+    // immune
+    character.currentStats.currentHitPoints = character.currentStats.maxHitPoints;
+    character.currentStats.damageTakenMultipliers[damageType] = 0;
+    ActionService.performAttack(action, character);
+    expect(character.currentStats.currentHitPoints).toBe(character.currentStats.maxHitPoints);
+  });
+
+  test("performAttack always hits on a critical hit", () => {
+    const baseStats = structuredClone(STATS);
+    const currentStats = structuredClone(STATS);
+    const character = createCharacter("characterId", baseStats, currentStats);
+    const damage = 10;
+    const damageType: DamageType = "bludgeoning";
+    const action: Action = {
+      type: "attack",
+      cost: "action",
+      attackModifier: -20,
+      guaranteedCrit: true,
+      damages: [{ type: damageType, quantity: { type: ExpressionType.Literal, value: damage } }],
+      destination: {
+        entityTypes: ["creature"],
+        range: 2,
+        quantity: { type: ExpressionType.Literal, value: 1 },
+      },
+    };
+
+    // guaranteed crit
+    ActionService.performAttack(action, character);
+    expect(character.currentStats.currentHitPoints).toBe(
+      character.currentStats.maxHitPoints - damage,
+    );
+
+    action.guaranteedCrit = false;
+    action.criticalThreshold = 1;
+    character.currentStats.currentHitPoints = character.currentStats.maxHitPoints;
+
+    // low critical threshold
+    ActionService.performAttack(action, character);
+    expect(character.currentStats.currentHitPoints).toBe(
+      character.currentStats.maxHitPoints - damage,
+    );
+  });
+
+  test("performAttack misses and doesn't deal any damage", () => {
+    const baseStats = structuredClone(STATS);
+    const currentStats = structuredClone(STATS);
+    const character = createCharacter("characterId", baseStats, currentStats);
+    const damage = 10;
+    const damageType: DamageType = "bludgeoning";
+    const action: Action = {
+      type: "attack",
+      cost: "action",
+      attackModifier: -20,
+      damages: [{ type: damageType, quantity: { type: ExpressionType.Literal, value: damage } }],
+      destination: {
+        entityTypes: ["creature"],
+        range: 2,
+        quantity: { type: ExpressionType.Literal, value: 1 },
+      },
+    };
+
+    ActionService.performAttack(action, character);
+    expect(character.currentStats.currentHitPoints).toBe(character.currentStats.maxHitPoints);
   });
 });

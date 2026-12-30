@@ -41,6 +41,7 @@ export type AttackAction = BaseAction & {
   damages: Damage[];
   advantage?: boolean;
   guaranteedCrit?: boolean;
+  criticalThreshold?: number;
 };
 
 export type DashAction = BaseAction & {

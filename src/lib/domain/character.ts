@@ -32,7 +32,7 @@ export type Stats = {
   turnResources: TurnResources;
   abilityScores: Record<Ability, AbilityScore>;
   spellSlots: Record<SpellLevel, SpellSlot>;
-  damageTakenMultipliers: Record<DamageType, number>;
+  damageTakenMultipliers: Record<DamageType, 0 | 0.5 | 1 | 2>;
 };
 
 export type InventoryItem = {

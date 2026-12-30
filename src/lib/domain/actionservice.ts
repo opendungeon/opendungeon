@@ -1,10 +1,18 @@
+import { DiceRoller, ExpressionType } from "#lib/diceroller.ts";
 import { ActionStrategy } from "#lib/domain/actionstrategy.ts";
 import type { Campaign } from "#lib/domain/campaign.ts";
 import { Character } from "#lib/domain/character.ts";
 import { Level } from "#lib/domain/level.ts";
-import type { Action, AttackAction, MagicAction, MoveAction, Target } from "./action";
+import type {
+  Action,
+  AttackAction,
+  CreatureTarget,
+  MagicAction,
+  MoveAction,
+  Target,
+} from "./action";
 import type { Turn } from "./turnorder";
-import { error, ok, type Result } from "@opendungeon/result";
+import { error, ok, unwrap, type Result } from "@opendungeon/result";
 
 export class ActionService {
   static performAction(
@@ -37,7 +45,7 @@ export class ActionService {
         break;
       }
       case "attack": {
-        // attack the target and apply damage and effects
+        this.performAttack(action, (target as CreatureTarget).targets[0]);
 
         break;
       }
@@ -172,6 +180,51 @@ export class ActionService {
         turn.usedResources.legendaryActions += 1;
         break;
       }
+    }
+  }
+
+  static performAttack(action: AttackAction, target: Character) {
+    const modifier = action.attackModifier;
+    const attackResult = unwrap(
+      unwrap(
+        DiceRoller.parse(
+          `${action.advantage ? "adv(1d20)" : "1d20"} ${modifier >= 0 ? "+" : "-"} ${Math.abs(modifier)}`,
+        ),
+      ).evaluate(),
+    );
+
+    const criticalThreshold = action.criticalThreshold ?? 20;
+    const isCriticalHit =
+      action.guaranteedCrit ||
+      (action.advantage
+        ? attackResult.rolls.slice(0, 2).some((roll) => roll >= criticalThreshold)
+        : attackResult.rolls[0] >= criticalThreshold);
+
+    const armorClass = target.currentStats.armorClass;
+    if (attackResult.total >= armorClass || isCriticalHit) {
+      (action as AttackAction).damages.forEach(({ type, quantity }) => {
+        // calculate damage
+        const isCriticalDamage = quantity.type === ExpressionType.Dice && isCriticalHit;
+        const damageRoll = isCriticalDamage
+          ? {
+              ...quantity,
+              count: quantity.count * 2,
+            }
+          : quantity;
+        const damage = unwrap(DiceRoller.fromExpression(damageRoll).evaluate());
+
+        // get damage taken multiplier
+        const damageMultiplier = target.currentStats.damageTakenMultipliers[type];
+
+        // apply damage to hit points
+        const resultingHitpoints = Math.max(
+          0,
+          target.currentStats["currentHitPoints"] - Math.floor(damage.total * damageMultiplier),
+        );
+        target.currentStats["currentHitPoints"] = resultingHitpoints;
+
+        // todo: trigger effects, apply effects, etc
+      });
     }
   }
 }

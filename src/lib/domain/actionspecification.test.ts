@@ -31,6 +31,7 @@ describe.concurrent("TurnSpecification", () => {
     const result = ActionSpecification.attackActionHasValidTarget(action, target, character);
     expect(result).toBe(true);
   });
+
   test("attackActionHasValidTarget rejects invalid target", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
@@ -83,6 +84,7 @@ describe.concurrent("TurnSpecification", () => {
     result = ActionSpecification.attackActionHasValidTarget(action, validTarget, character);
     expect(result).toBe(false);
   });
+
   test("magicActionHasValidTarget accepts valid target", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
@@ -121,6 +123,7 @@ describe.concurrent("TurnSpecification", () => {
     result = ActionSpecification.magicActionHasValidTarget(action, spaceTarget, character, level);
     expect(result).toBe(true);
   });
+
   test("magicActionHasValidTarget rejects invalid target", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
@@ -177,6 +180,7 @@ describe.concurrent("TurnSpecification", () => {
     result = ActionSpecification.magicActionHasValidTarget(action, pathTarget, character, level);
     expect(result).toBe(false);
   });
+
   test("moveActionHasValidTarget accepts valid target", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
@@ -207,6 +211,7 @@ describe.concurrent("TurnSpecification", () => {
     result = ActionSpecification.moveActionHasValidTarget(instantMoveAction, spaceTarget, level);
     expect(result).toBe(true);
   });
+
   test("moveActionHasValidTarget rejects invalid target", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(baseStats);
