@@ -139,6 +139,42 @@ describe.concurrent("ActionService", () => {
     expect(campaign.turnOrder.activeTurn?.usedResources.attacks).toBe(2);
   });
 
+  test("performAction attacks and damages the target", () => {
+    const baseStats = structuredClone(STATS);
+    const currentStats = structuredClone(STATS);
+    currentStats.turnResources.attacks = 2;
+    const character = createCharacter("characterId", baseStats, currentStats);
+    const character2 = createCharacter("characterId2", baseStats, currentStats);
+    const level = createLevel("id", "name", CELLS);
+    const campaign = new Campaign("id", "name", "gameMasterId", [level.id]);
+    campaign.turnOrder.addCharacters([character]);
+
+    const action: Action = {
+      type: "attack",
+      cost: "action",
+      attackModifier: 20,
+      guaranteedCrit: true,
+      damages: [
+        { type: "bludgeoning", quantity: { type: ExpressionType.Dice, count: 1, sides: 8 } },
+      ],
+      destination: {
+        entityTypes: ["creature"],
+        range: 2,
+        quantity: { type: ExpressionType.Literal, value: 1 },
+      },
+    };
+
+    const target: Target = {
+      type: "creature",
+      targets: [character2],
+    };
+
+    // first attack
+    let result = ActionService.performAction(campaign, level, character, action, target);
+    expect(result.ok).toBe(true);
+    expect(character2.currentStats.currentHitPoints < character2.currentStats.maxHitPoints);
+  });
+
   test("performAction does not attack with insufficient attacks", () => {
     const baseStats = structuredClone(STATS);
     const currentStats = structuredClone(STATS);
