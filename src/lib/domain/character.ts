@@ -15,6 +15,13 @@ type AbilityScore = {
 
 export type SpellLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
+export enum DamageMultiplier {
+  Immunity = 0,
+  Resistance = 0.5,
+  Neutral = 1,
+  Vulnerability = 2,
+}
+
 type SpellSlot = {
   slotMaximum: number;
   currentSlots: number;
@@ -32,7 +39,7 @@ export type Stats = {
   turnResources: TurnResources;
   abilityScores: Record<Ability, AbilityScore>;
   spellSlots: Record<SpellLevel, SpellSlot>;
-  damageTakenMultipliers: Record<DamageType, 0 | 0.5 | 1 | 2>;
+  damageTakenMultipliers: Record<DamageType, DamageMultiplier>;
 };
 
 export type InventoryItem = {

@@ -14,10 +14,9 @@ classDiagram
     Character --* "1" Inventory : inventory
     Character --* "*" Spell : spells
     Character --* "*" Feature : features
-    Character .. Action : builds
-    Character .. Target : chooses
     Stats --* "*" AbilityScore : abilityScores
     Stats --* "*" SpellSlot : spellSlots
+    Stats --* "1" TurnResources: turnResources
     Inventory --* "*" Item: items
     Item --* "*" CharacterAction : actions
     Item --* "*" Effect : effects
@@ -43,7 +42,7 @@ classDiagram
     EffectType ..|> RollEffect
     EffectType ..|> SaveEffect
     EffectType ..|> StatEffect
-    EffecType ..|> SkillEffect
+    EffectType ..|> SkillEffect
     DamageEffect --* "*" Damage : damages
     RollEffect --* "*" RollType : rollTypes
     SaveEffect --* SaveDamage : saveDamage
@@ -60,14 +59,14 @@ classDiagram
     ActionType ..|> DashAction
     ActionType ..|> MagicAction
     ActionType ..|> MoveAction
-    ActionType ..|> UtilizeAction
     AttackAction --* "*" Damage : damages
-    ActionDestination --* ActionDestinationType : targetType
+    ActionDestination --* EntityType : targetType
     ActionDestination --* Shape : shape
     Target .. ActionService : target
     Target --* TargetType : type
     TargetType ..|> CharacterTarget
     TargetType ..|> SpaceTarget
+    TargetType ..|> PathTarget
     Shape --* ShapeType: type
     ShapeType ..|> Line
     ShapeType ..|> Circle
@@ -77,6 +76,9 @@ classDiagram
     Level --* "*" Decoration : decorations
     Damage --* DamageType : type
     TurnOrder --* "*" Turn : turns
+    Turn --* TurnResources : usedResources
+    ActionStrategy .. TurnSpecification : validates resources
+    ActionStrategy .. ActionSpecification : validates target
     namespace CampaignAggregate {
       class Campaign{
         +id
@@ -84,7 +86,7 @@ classDiagram
       }
       class Turn{
         +int initiative
-        +Record usedResources
+        +TurnResources usedResources
         %% action
         %% bonusAction
         %% attacks
@@ -96,14 +98,15 @@ classDiagram
         +advance()
         +addCharacters(characters)
         +removeCharacters(characterIds)
+        +checkCharacter(characterId) exists, isActiveTurn
       }
     }
     namespace ActionObject {
         class Action{
             +ActionType type
             +string cost?
-            %% cost: "action" | "bonusAction"
-            +ActionDestination destination?
+            %% cost: "action" | "bonusAction" | "reaction" | "legendaryAction"
+            +SpellLevel spellLevel?
             +List<Effect> effects?
         }
         class ActionType {
@@ -112,15 +115,18 @@ classDiagram
         class AttackAction {
             +int attackModifier
             +List<Damage> damages
-            +int range
+            +ActionDestination destination
+            +boolean advantage?
+            +boolean guaranteedCrit?
+            +number criticalThreshold?
         }
         class MagicAction {
-            +int slotLevel?
+            +ActionDestination destination
         }
-        class MoveAction {}
-        %% moving is an action because it must interact with turn resources
+        class MoveAction {
+            +boolean instantMovement?
+        }
         class DashAction {}
-        class UtilizeAction {}
     }
     namespace ActionDestinationObject {
         %% This is the abstract target that
@@ -129,7 +135,7 @@ classDiagram
         %% in performAction to validate the action.
         class ActionDestination{
             +quantity?
-            +List<ActionDestinationType> destinationTypes
+            +List<EntityType> destinationTypes
             %% Lists what can be
             %% affected in a shape or explicitly targeted.
             %% The Self type must be separated from Creature
@@ -141,7 +147,7 @@ classDiagram
             %% relation: ally | enemy
             %% specifies that the action only targets allies or enemies
         }
-        class ActionDestinationType {
+        class EntityType {
             <<enumeration>>
             Self
             Creature
@@ -183,6 +189,10 @@ classDiagram
             +Coord origin
             +Shape shape?
         }
+        class PathTarget {
+            +List<Coord> path
+            +number distance
+        }
     }
     namespace DamageObject {
         class Damage{
@@ -213,28 +223,36 @@ classDiagram
         +Uuid id
         +String name
         +Inventory inventory
+        +Coord coord
+        +Stats baseStats
+        +Stats currentStats
         +List<Spell> spells
         +List<Effect> effects
         +List<Features> features
         +List<Skill> skills
-        +getStat(stat)
-        +useItem(item, action, target)
-        +castSpell(spell, action, target)
-        +useFeature(feature, action, target)
+        +hasAvailableSpellSlot(level) boolean
+        +getItem(itemId)
+        +addItem(item)
+        +getSpell(spellId)
+        +addSpell(spell)
+        +getFeature(featureId)
+        +addFeature(feature)
       }
       class Stats{
-        +int movementSpeed
+        +int proficiencyBonus
+        +int walkingSpeed
         +int hitDieCount
         +int maxHitPoints
         +int currentHitPoints
         +int temporaryHitPoints
         +int initiativeModifier
         +int armorClass
-        +int maxAttacks
-        +Record<string, AbilityScore> abilityScores
-        +Record<number, SpellSlot> spellSlots
+        +TurnResources turnResources
+        +Record<Ability, AbilityScore> abilityScores
+        %% spell levels 0-9
+        +Record<SpellLevel, SpellSlot> spellSlots
         %% damage multiplier: 0 for immunity, 0.5 for resistance, 1 for normal, 2 for vulnerability
-        +Record<string, float> damageTakenMultipliers
+        +Record<DamageType, float> damageTakenMultipliers
       }
       class AbilityScore {
         +int value
@@ -250,7 +268,6 @@ classDiagram
         +int silver
         +int copper
       }
-      
     }
     namespace LevelAggregate {
       class Cell{
@@ -265,7 +282,9 @@ classDiagram
       class Level{
         +Uuid id
         +String name
-        shortestPath(a, b): List~Coordinate~
+        +getCell(x, y) Cell | undefined
+        +shortestPath(a, b) List~Coordinate~
+        +validatePath(path) boolean
       }
       class Pattern{
       }
@@ -280,10 +299,29 @@ classDiagram
         class ActionService{
             <<Service>>
             +performAction(campaign, character, action, target)
+            +performAttack(action, target)
+            -consumeTurnActionResources(action, turn)
+            -consumeActionResources(action, character, target?, turn?)
+            -consumeAttackActionResources(action, character, turn)
+            -consumeMagicActionResources(action, character, target, turn)
+            -consumeMoveActionResources(action, character, target, turn)
         }
         class ActionStrategy{
             <<Service>>
             +validateAction(campaign, character, action, target)
+        }
+    }
+    namespace Specifications {
+        class ActionSpecification {
+            +attackActionHasValidTarget(action, target, character) boolean
+            +magicActionHasValidTarget(action, target, character, level) boolean
+            +moveActionHasValidTarget(action, target, level) boolean
+        }
+        class TurnSpecification {
+            +canSpendActionCost(turn, character, cost) boolean
+            +canUseAttackAction(turn, character, cost) boolean
+            +canUseMagicAction(turn, character, cost) boolean
+            -hasResourceAvailable(turn, character, resource) boolean
         }
     }
     namespace EffectObject {
@@ -324,8 +362,7 @@ classDiagram
       class HealEffect {
         +Expression quantity
       }
-      class Player {
-      }
+      
       class RollEffect {
         +List<RollType> rollTypes
         +Expression quantity
@@ -444,5 +481,21 @@ classDiagram
         +string name
         +List<CharacterAction> actions
         +List<Effect> effects
-      }
+        }
+    }
+    namespace TurnResourcesObject {
+        class TurnResources {
+            +number movement
+            +number actions
+            +number bonusActions
+            +number reactions
+            +number legendaryActions
+            +number attacks
+            +number leveledSpellCasts
+        }
+    }
+    namespace PlayerAggregate {
+        class Player {
+
+        }
     }
