@@ -169,8 +169,7 @@ describe.concurrent("ActionService", () => {
       targets: [character2],
     };
 
-    // first attack
-    let result = ActionService.performAction(campaign, level, character, action, target);
+    const result = ActionService.performAction(campaign, level, character, action, target);
     expect(result.ok).toBe(true);
     expect(character2.currentStats.currentHitPoints < character2.currentStats.maxHitPoints);
   });
