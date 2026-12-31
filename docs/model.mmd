@@ -1,0 +1,501 @@
+---
+title: OpenDungeon Game Model
+---
+classDiagram
+    Campaign .. "*" Level : contains many
+    Campaign --* "1" TurnOrder : turnOrder
+    Cell .. "1" Pattern : pattern
+    Cell <|-- Traversable : traversable
+    Character --* "*" Effect : effects
+    Character .. "1" Level : on exactly one
+    Character <.. "1" Player : owned by a
+    Character --* "1" Stats : baseStats
+    Character --* "1" Stats : currentStats
+    Character --* "1" Inventory : inventory
+    Character --* "*" Spell : spells
+    Character --* "*" Feature : features
+    Stats --* "*" AbilityScore : abilityScores
+    Stats --* "*" SpellSlot : spellSlots
+    Stats --* "1" TurnResources: turnResources
+    Inventory --* "*" Item: items
+    Item --* "*" CharacterAction : actions
+    Item --* "*" Effect : effects
+    Spell --* "*" CharacterAction : actions
+    Feature --* "*" CharacterAction : actions
+    Feature --* "*" Effect : effects
+    CharacterAction --* CharacterActionType : type
+    CharacterAction --* "*" Effect : effects
+    CharacterAction --* "1" ActionDestination: target
+    CharacterActionType ..|> CharacterAttackAction
+    CharacterActionType ..|> CharacterSpellProxyAction
+    CharacterActionType ..|> CharacterOtherAction
+    CharacterAttackAction --* "*" Damage : damages
+    Effect --* Duration : duration
+    Effect --* EffectType : type
+    Duration --* DurationType : type
+    DurationType ..|> TimeDuration
+    DurationType ..|> RestDuration
+    DurationType ..|> ActiveDuration
+    Effect --* "*" Trigger : triggers
+    EffectType ..|> DamageEffect
+    EffectType ..|> HealEffect
+    EffectType ..|> RollEffect
+    EffectType ..|> SaveEffect
+    EffectType ..|> StatEffect
+    EffectType ..|> SkillEffect
+    DamageEffect --* "*" Damage : damages
+    RollEffect --* "*" RollType : rollTypes
+    SaveEffect --* SaveDamage : saveDamage
+    SaveDamage --* "*" Damage : damages
+    Trigger --* TriggerType: type
+    TriggerType ..|> TurnTrigger
+    TriggerType ..|> RollTrigger
+    TriggerType ..|> ActionTrigger
+    TriggerType ..|> MoveTrigger
+    Action .. ActionService : action
+    Action --* ActionType : type
+    Action --* ActionDestination : target
+    ActionType ..|> AttackAction
+    ActionType ..|> DashAction
+    ActionType ..|> MagicAction
+    ActionType ..|> MoveAction
+    AttackAction --* "*" Damage : damages
+    ActionDestination --* EntityType : targetType
+    ActionDestination --* Shape : shape
+    Target .. ActionService : target
+    Target --* TargetType : type
+    TargetType ..|> CharacterTarget
+    TargetType ..|> SpaceTarget
+    TargetType ..|> PathTarget
+    Shape --* ShapeType: type
+    ShapeType ..|> Line
+    ShapeType ..|> Circle
+    ShapeType ..|> Square
+    ShapeType ..|> Cone
+    Level --* "*" Cell : cells
+    Level --* "*" Decoration : decorations
+    Damage --* DamageType : type
+    TurnOrder --* "*" Turn : turns
+    Turn --* TurnResources : usedResources
+    ActionStrategy .. TurnSpecification : validates resources
+    ActionStrategy .. ActionSpecification : validates target
+    namespace CampaignAggregate {
+      class Campaign{
+        +id
+        +name
+      }
+      class Turn{
+        +int initiative
+        +TurnResources usedResources
+        %% action
+        %% bonusAction
+        %% attacks
+        %% leveledSpellCast
+        %% movement
+      }
+      class TurnOrder{
+        +activeTurn
+        +advance()
+        +addCharacters(characters)
+        +removeCharacters(characterIds)
+        +checkCharacter(characterId) exists, isActiveTurn
+      }
+    }
+    namespace ActionObject {
+        class Action{
+            +ActionType type
+            +string cost?
+            %% cost: "action" | "bonusAction" | "reaction" | "legendaryAction"
+            +SpellLevel spellLevel?
+            +List<Effect> effects?
+        }
+        class ActionType {
+            <<abstract>>
+        }
+        class AttackAction {
+            +int attackModifier
+            +List<Damage> damages
+            +ActionDestination destination
+            +boolean advantage?
+            +boolean guaranteedCrit?
+            +number criticalThreshold?
+        }
+        class MagicAction {
+            +ActionDestination destination
+        }
+        class MoveAction {
+            +boolean instantMovement?
+        }
+        class DashAction {}
+    }
+    namespace ActionDestinationObject {
+        %% This is the abstract target that
+        %% a CharacterAction can affect.
+        %% This is compared with a specified Target
+        %% in performAction to validate the action.
+        class ActionDestination{
+            +quantity?
+            +List<EntityType> destinationTypes
+            %% Lists what can be
+            %% affected in a shape or explicitly targeted.
+            %% The Self type must be separated from Creature
+            %% because some actions shouldn't target yourself.
+            +int range
+            %% Targeting range or shape origin range
+            +Shape shape?
+            +string relation?
+            %% relation: ally | enemy
+            %% specifies that the action only targets allies or enemies
+        }
+        class EntityType {
+            <<enumeration>>
+            Self
+            Creature
+            Object
+        }
+        %% If a destination is a shape, it has an origin,
+        %% so it's not needed in the definition.
+        class Shape {
+            +ShapeType type
+        }
+        class ShapeType {
+            <<abstract>>
+        }
+        class Line {
+            +int width
+            +int height
+        }
+        class Circle {
+            +int radius
+        }
+        class Square {
+            +int width
+        }
+        class Cone {
+            +int length
+        }
+    }
+    namespace TargetObject {
+        class Target {
+            +TargetType type
+        }
+        class TargetType {
+            <<abstract>>
+        }
+        class CharacterTarget {
+            +List<Character> targets
+        }
+        class SpaceTarget {
+            +Coord origin
+            +Shape shape?
+        }
+        class PathTarget {
+            +List<Coord> path
+            +number distance
+        }
+    }
+    namespace DamageObject {
+        class Damage{
+            +quantity
+            +type
+            +bool ignoresResistance?
+            %% ignores resistance and immunity becomes resistance
+        }
+        class DamageType{
+            <<enumeration>>
+            Acid
+            Bludgeoning
+            Cold
+            Fire
+            Force
+            Lightning
+            Necrotic
+            Piercing
+            Poison
+            Psychic
+            Radiant
+            Slashing
+            Thunder
+        }
+    }
+    namespace CharacterAggregate {
+      class Character{
+        +Uuid id
+        +String name
+        +Inventory inventory
+        +Coord coord
+        +Stats baseStats
+        +Stats currentStats
+        +List<Spell> spells
+        +List<Effect> effects
+        +List<Features> features
+        +List<Skill> skills
+        +hasAvailableSpellSlot(level) boolean
+        +getItem(itemId)
+        +addItem(item)
+        +getSpell(spellId)
+        +addSpell(spell)
+        +getFeature(featureId)
+        +addFeature(feature)
+      }
+      class Stats{
+        +int proficiencyBonus
+        +int walkingSpeed
+        +int hitDieCount
+        +int maxHitPoints
+        +int currentHitPoints
+        +int temporaryHitPoints
+        +int initiativeModifier
+        +int armorClass
+        +TurnResources turnResources
+        +Record<Ability, AbilityScore> abilityScores
+        %% spell levels 0-9
+        +Record<SpellLevel, SpellSlot> spellSlots
+        %% damage multiplier: 0 for immunity, 0.5 for resistance, 1 for normal, 2 for vulnerability
+        +Record<DamageType, float> damageTakenMultipliers
+      }
+      class AbilityScore {
+        +int value
+        +int modifier
+      }
+      class SpellSlot {
+        +int slotMaximum
+        +int current
+      }
+      class Inventory {
+        +List<Item> items
+        +int gold
+        +int silver
+        +int copper
+      }
+    }
+    namespace LevelAggregate {
+      class Cell{
+        +traversable
+      }
+      class Decoration{
+        +Asset asset
+        +Coordinate coordinate
+        +float rotation
+        +float scale
+      }
+      class Level{
+        +Uuid id
+        +String name
+        +getCell(x, y) Cell | undefined
+        +shortestPath(a, b) List~Coordinate~
+        +validatePath(path) boolean
+      }
+      class Pattern{
+      }
+      class Traversable{
+        <<enumeration>>
+        YES
+        NO
+        DIFFICULT
+      }
+    }
+    namespace Services {
+        class ActionService{
+            <<Service>>
+            +performAction(campaign, character, action, target)
+            +performAttack(action, target)
+            -consumeTurnActionResources(action, turn)
+            -consumeActionResources(action, character, target?, turn?)
+            -consumeAttackActionResources(action, character, turn)
+            -consumeMagicActionResources(action, character, target, turn)
+            -consumeMoveActionResources(action, character, target, turn)
+        }
+        class ActionStrategy{
+            <<Service>>
+            +validateAction(campaign, character, action, target)
+        }
+    }
+    namespace Specifications {
+        class ActionSpecification {
+            +attackActionHasValidTarget(action, target, character) boolean
+            +magicActionHasValidTarget(action, target, character, level) boolean
+            +moveActionHasValidTarget(action, target, level) boolean
+        }
+        class TurnSpecification {
+            +canSpendActionCost(turn, character, cost) boolean
+            +canUseAttackAction(turn, character, cost) boolean
+            +canUseMagicAction(turn, character, cost) boolean
+            -hasResourceAvailable(turn, character, resource) boolean
+        }
+    }
+    namespace EffectObject {
+        class Effect{
+        +bool isActive
+        +List triggers
+        +Duration duration?
+        %% If duration is undefined, it is an instant effect.
+        +Date activeAt
+        %% Used for tracking when an effect was activated.
+      }
+      class Duration {
+        +DurationType type
+      }
+      class DurationType {
+        <<abstract>>
+      }
+      class TimeDuration {
+        +int quantity
+        +string unit
+        %% unit: second | minute | hour | day | week | year
+      }
+      class RestDuration {
+        +string restType
+        %% restType: long | short
+      }
+      class ActiveDuration {
+        %% Effect lasts until deactivated or removed.
+        %% Useful for character/class features.
+        +bool alwaysActive
+      }
+      class EffectType {
+        <<Abstract>>
+      }
+      class DamageEffect{
+        +List<Damage> damages
+      }
+      class HealEffect {
+        +Expression quantity
+      }
+      
+      class RollEffect {
+        +List<RollType> rollTypes
+        +Expression quantity
+        +bool addQuantity
+        +string method
+        %% method: normal, advantage, disadvantage
+      }
+      class SaveEffect {
+        +string ability
+        +int difficulty?
+        %% difficulty is inherited from character spell save dc
+        %% when it is undefined
+        +List<Effect> successEffects?
+        +List<Effect> failEffects?
+        +SaveDamage saveDamage?
+        +bool endOnSuccess?
+      }
+      class StatEffect {
+        +stat
+        +Expression quantity
+        +bool addQuantity
+      }
+      class SkillEffect {
+        +string skill
+        +string proficiency
+      }
+      class SaveDamage {
+        +List<Damage> damages
+        +float onSuccessRatio
+      }
+      class RollType{
+        <<enumeration>>
+        Ability Checks
+        Attack Rolls
+        Damage Rolls
+        Saving Throws
+      }
+      class Trigger {
+        +TriggerType type
+        +string onTrigger
+        %% onTrigger: activate | deactivate | remove
+      }
+      class TriggerType {
+        <<abstract>>
+      }
+      class TurnTrigger {
+        +timing
+        %% timing: start | end
+        +roundOffset
+      }
+      class RollTrigger {
+        +RollType rollType
+        +string result
+        %% result: before | after | success | failure
+      }
+      class ActionTrigger {
+        +ActionType actionType
+        +string result
+        %% result: before | after | success | failure
+        %% Specifies when, during the action, the effect triggers.
+        %% Determining how any arbitrary action succeeds or fails is another problem,
+        %% but most common actions are simple.
+        %% Attack hits a Target = success
+        %% Target saves against your spell = failure
+        +bool affectsTarget
+        %% Specifies if the triggered effect
+        %% applies to the target of the action instead
+        %% of the Character the effect is applied to.
+      }
+      class MoveTrigger {
+        +int threshold
+        %% the amount of cells moved for it to trigger
+      }
+    }
+    namespace CharacterActionObject {
+        class CharacterAction {
+        +CharacterActionType type
+        +string cost
+        %% cost: "action" | "bonusAction"
+        +ActionDestination destination
+        +List<Effect> effects
+      }
+      class CharacterActionType {
+        <<abstract>>
+      }
+      class CharacterAttackAction {
+        +List<Damage> damages
+      }
+      class CharacterSpellProxyAction {
+        +Spell spell
+        +int level
+      }
+      class CharacterOtherAction {
+
+      }
+    }
+    namespace ItemAggregate {
+        class Item {
+        +string name
+        +List<string> tags
+        +Rarity rarity
+        %% rarity: mundane | common | uncommon | rare | very rare | legendary | artifact
+        +List<CharacterAction> actions
+        +List<Effect> effects
+      }
+    }
+    namespace SpellAggregate {
+         class Spell {
+        +string name
+        +int level
+        +List<CharacterAction> actions
+      }
+    }
+    namespace FeatureAggregate {
+        class Feature {
+        +string name
+        +List<CharacterAction> actions
+        +List<Effect> effects
+        }
+    }
+    namespace TurnResourcesObject {
+        class TurnResources {
+            +number movement
+            +number actions
+            +number bonusActions
+            +number reactions
+            +number legendaryActions
+            +number attacks
+            +number leveledSpellCasts
+        }
+    }
+    namespace PlayerAggregate {
+        class Player {
+
+        }
+    }
